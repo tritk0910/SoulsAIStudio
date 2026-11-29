@@ -664,6 +664,7 @@ namespace DSAnimStudio
                         && (DummyPolyVisibleByRefID[dmy.ReferenceID] ||
                         dmy.ShowAttackInfos.Count > 0 || dmy.BulletSpawnIDs.Count > 0 || dmy.MiscSpawnTexts.Count > 0 || dmy.SFXSpawnIDs.Count > 0));
                     bool isForceByHover = GlobalForceDummyPolyIDVisible == (GlobalDummyPolyIDOffset + dmy.ReferenceID);
+                    if (isForceByHover && !Main.HelperDraw.DimHoveredDummyPoly) opacity = 1; // [SAS] hovered ID: stationary / clustered ones not dimmed
 
                     if (isForceByHover || ((isVis || isForce) && visibleByRefID))
                     {
@@ -732,6 +733,7 @@ namespace DSAnimStudio
                         && (DummyPolyVisibleByRefID[dmy.ReferenceID] ||
                         dmy.ShowAttackInfos.Count > 0 || dmy.BulletSpawnIDs.Count > 0 || dmy.MiscSpawnTexts.Count > 0 || dmy.SFXSpawnIDs.Count > 0));
                     bool isForceByHover = GlobalForceDummyPolyIDVisible == (GlobalDummyPolyIDOffset + dmy.ReferenceID);
+                    if (isForceByHover && !Main.HelperDraw.DimHoveredDummyPoly) opacity = 1; // [SAS] hovered ID: stationary / clustered ones not dimmed
                     if (isForceByHover || ((isVis || isForce) && visibleByRefID))
                         dmy.DrawPrimText(MODEL.CurrentTransform.WorldMatrix, isForce || isForceByHover,
 

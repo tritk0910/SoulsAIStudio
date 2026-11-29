@@ -91,11 +91,11 @@ namespace SoulsAiStudio.App
                 ImGui.TextDisabled("Add its battle script in the Project panel (characters are matched by their anibnd).");
                 return;
             }
-            bool readOnly = _app.Project?.IsReadOnly == true;
+            bool projectReadOnly = _app.Project?.IsReadOnly == true;
             foreach (var r in _rows)
             {
                 ImGui.PushID(r.Script.Key);
-                ImGui.TextUnformatted($"{r.Script.FileName}");
+                ImGui.TextUnformatted(r.Script.IsExternal ? $"{r.Script.FileName} [{r.Script.SourceModName}]" : r.Script.FileName);
                 ImGui.SameLine();
                 ImGui.TextDisabled($"({r.Script.Luabnd})");
                 ImGui.Indent();
@@ -111,14 +111,14 @@ namespace SoulsAiStudio.App
                     else
                     {
                         ImGui.TextColored(Theme.Warn, "Not observed: the branch never runs.");
-                        AddButtons(r, id, readOnly, "Observe");
+                        AddButtons(r, id, projectReadOnly || r.Script.IsExternal, "Observe");
                     }
                 }
                 else
                 {
                     ImGui.TextDisabled(r.Observed.Count > 0 ? $"Observed on {string.Join(", ", r.Observed)} but Goal.Interrupt has no branch for it."
                                                             : "Not handled in Goal.Interrupt.");
-                    AddButtons(r, id, readOnly, "Add");
+                    AddButtons(r, id, projectReadOnly || r.Script.IsExternal, "Add");
                 }
                 ImGui.Unindent();
                 ImGui.PopID();
@@ -126,16 +126,20 @@ namespace SoulsAiStudio.App
             }
         }
 
+        private static string ReadOnlyWhy(Row r) => r.Script.IsExternal
+            ? $"Read from another mod ({r.Script.SourceModName}) to view only."
+            : "Read-only project (no mod folder).";
+
         private void AddButtons(Row r, int id, bool readOnly, string verb)
         {
             ImGui.BeginDisabled(readOnly);
             if (ImGui.Button($"{verb}: TARGET_SELF")) { Add(r.Script, id, SpEffectHandlerWriter.TargetSelf); _winOpen = false; }
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip(readOnly ? "Read-only project (no mod folder)." : "The SpEffect is put on the enemy itself (e.g. a TAE SpEffect event of its own anim).");
+                ImGui.SetTooltip(readOnly ? ReadOnlyWhy(r) : "The SpEffect is put on the enemy itself (e.g. a TAE SpEffect event of its own anim).");
             ImGui.SameLine();
             if (ImGui.Button($"{verb}: TARGET_ENE_0")) { Add(r.Script, id, SpEffectHandlerWriter.TargetEnemy); _winOpen = false; }
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip(readOnly ? "Read-only project (no mod folder)." : "The SpEffect is put on its target, the player (e.g. by an attack that hits).");
+                ImGui.SetTooltip(readOnly ? ReadOnlyWhy(r) : "The SpEffect is put on its target, the player (e.g. by an attack that hits).");
             ImGui.EndDisabled();
         }
 

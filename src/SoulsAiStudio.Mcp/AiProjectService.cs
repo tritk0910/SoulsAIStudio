@@ -135,9 +135,11 @@ public sealed class AiProjectService : IDisposable
 
     private async Task<(ProjectScript S, Loaded L)> LoadAsync(string script, CancellationToken ct)
     {
-        var (_, catalog, decompiler) = Require();
+        var (p, projectCatalog, decompiler) = Require();
         var s = ResolveScript(script);
         lock (_gate) { if (_texts.TryGetValue(s.Key, out var hit)) return (s, hit); }
+        // A script read from another mod (view only) comes from that mod's luabnds.
+        ScriptCatalog catalog = s.IsExternal ? new ScriptCatalog(p.GameDir, s.SourceMod!) : projectCatalog;
 
         LuabndArchive archive = await Task.Run(() => catalog.Open(s.Luabnd), ct);
         LuabndEntry entry = archive.Find(s.EntryPath)

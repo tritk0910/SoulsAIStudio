@@ -25,8 +25,9 @@ public sealed record ScriptCandidate(string Luabnd, string EntryPath, LuabndSour
     public string Kind => FileName.Contains("_battle", StringComparison.OrdinalIgnoreCase) ? "battle"
         : FileName.Contains("_logic", StringComparison.OrdinalIgnoreCase) ? "logic" : "other";
 
-    public ProjectScript ToProjectScript(string displayName = "") =>
-        new() { Luabnd = Luabnd, EntryPath = EntryPath, DisplayName = displayName };
+    /// <param name="sourceMod">Another mod folder the candidate was listed from (view only), or null.</param>
+    public ProjectScript ToProjectScript(string displayName = "", string? sourceMod = null) =>
+        new() { Luabnd = Luabnd, EntryPath = EntryPath, DisplayName = displayName, SourceMod = sourceMod };
 }
 
 /// <summary>

@@ -142,8 +142,7 @@ namespace DSAnimStudio.ImguiOSD
 
                 try
                 {
-
-
+                    if (!editMode) SoulsAiStudio.App.SasHooks.DrawMassEdit(MainTaeScreen, ref anyFieldFocused); // [SAS] 2+ blocks: edit their common fields at once
 
                     for (int actIndex = 0; actIndex < MainTaeScreen.NewSelectedActions.Count; actIndex++)
                     {

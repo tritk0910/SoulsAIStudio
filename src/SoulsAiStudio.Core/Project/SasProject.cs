@@ -128,9 +128,22 @@ public sealed class ProjectScript
     /// <summary>TAE anim id (category * 1,000,000 + id) for an anim id written in this script. Full ids pass through.</summary>
     public int ToTaeAnimId(int luaAnimId) => AnimIds.WithCategory(luaAnimId, AnimCategory);
 
+    /// <summary>
+    /// Another mod folder the script is read from, to view only: it is never saved, here or there. Null = the
+    /// project's own mod (or the game).
+    /// </summary>
+    public string? SourceMod { get; set; }
+
+    /// <summary>Read from another mod (see <see cref="SourceMod"/>): opened read-only.</summary>
+    [JsonIgnore] public bool IsExternal => !string.IsNullOrWhiteSpace(SourceMod);
+    /// <summary>Folder name of <see cref="SourceMod"/>, e.g. <c>OtherMod</c>; empty for the project's own scripts.</summary>
+    [JsonIgnore] public string SourceModName => IsExternal ? Path.GetFileName(SourceMod!.TrimEnd('\\', '/')) : "";
+
     [JsonIgnore] public string FileName => EntryPath[(EntryPath.LastIndexOf('\\') + 1)..];
-    [JsonIgnore] public string Key => $"{Luabnd}|{EntryPath}";
-    [JsonIgnore] public string Label => string.IsNullOrEmpty(DisplayName) ? FileName : $"{DisplayName} ({FileName})";
+    /// <summary>Identity in the project: luabnd + path, plus the other mod's folder for a script read from another mod.</summary>
+    [JsonIgnore] public string Key => IsExternal ? $"{Path.GetFullPath(SourceMod!).TrimEnd('\\', '/')}|{Luabnd}|{EntryPath}" : $"{Luabnd}|{EntryPath}";
+    [JsonIgnore] public string Label => (string.IsNullOrEmpty(DisplayName) ? FileName : $"{DisplayName} ({FileName})")
+                                        + (IsExternal ? $" [{SourceModName}]" : "");
 }
 
 /// <summary>A character opened for animation editing (see <see cref="SasProject.Characters"/>).</summary>

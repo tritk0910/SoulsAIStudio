@@ -548,6 +548,7 @@ namespace DSAnimStudio.ImguiOSD
                 //Focused = io.WantCaptureKeyboard;
                 //Hovered = io.WantCaptureMouse;
 
+                SoulsAiStudio.App.SasHooks.CaptureImGuiCursor(); // [SAS] the cursor ImGui wants (text I-beam, hand, resize), applied by FancyInputHandler
                 if (Focused || Hovered)
                 {
                     Main.Input.CursorType = MouseCursorType.Arrow;

@@ -353,6 +353,8 @@ internal sealed partial class EditorCore
             return ReplaceSelection(indent == 0 ? "\n" : "\n" + new string(line[..indent]));
         }
 
+        if (TryTypePair(c))
+            return true;
         bool typing = !HasSelection;
         return ReplaceSelection(c.ToString(), typing);
     }
@@ -365,6 +367,8 @@ internal sealed partial class EditorCore
             return MultiBackspace(word);
         if (HasSelection)
             return ReplaceSelection("");
+        if (!word && TryBackspacePair())
+            return true;
         var from = word ? PrevWordBoundary(_cursor) : PrevChar(_cursor);
         return from != _cursor && ReplaceRange(from, _cursor, "");
     }

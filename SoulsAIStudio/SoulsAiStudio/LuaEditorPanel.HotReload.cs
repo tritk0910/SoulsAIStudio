@@ -43,6 +43,11 @@ namespace SoulsAiStudio.App
                 ImGui.TextDisabled("Needs a project with a mod folder.");
                 return;
             }
+            if (o.Script.IsExternal)
+            {
+                ImGui.TextDisabled($"This script is read from another mod ({o.Script.SourceModName}) to view only.");
+                return;
+            }
             var (copy, _) = session.HotReloadPaths(o.Script);
             ImGui.PushTextWrapPos(ImGui.GetFontSize() * 34);
             ImGui.TextUnformatted("A block at the top of Goal.Parry and Goal.ShootReaction reloads this script with loadfile from a copy the app writes " +

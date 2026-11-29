@@ -25,7 +25,7 @@ namespace SoulsAiStudio.App
         public static volatile bool GraphHidden;
 
         public const string AppName = "Souls AI Studio";
-        public const string AppVersion = "0.5.0";
+        public const string AppVersion = "0.6.0";
 
         /// <summary>Window title (replaces "DS ANIM STUDIO x"); keeps the DSAS base version for credit/bug reports.</summary>
         public static string AppTitle(string dsasVersion) => $"{AppName} {AppVersion}";
@@ -140,10 +140,11 @@ namespace SoulsAiStudio.App
         }
 
         /// <summary>
-        /// DSAS 4.9.9 "solo on hover", for SpEffects only. While the mouse is over a TAE block (and nothing is playing or
-        /// scrubbing), SpEffect blocks are active only if they are the hovered block, whatever the time: hovering a SpEffect
-        /// lists just that SpEffect in the viewport; hovering any other block lists none. Not hovering: SpEffects active at
-        /// the current time, as before. Every other event type (attack/bullet hitboxes…) keeps the time-based rule.
+        /// DSAS 4.9.9 "solo on hover", for the blocks the viewport shows: SpEffects, attack / common / throw / PC behavior
+        /// hitboxes, bullets and FFX. While the mouse is over a TAE block (and nothing is playing or scrubbing), those blocks
+        /// are active only if they are the hovered block, whatever the time: hovering an attack shows just its hitbox (even
+        /// when the time is outside the block), hovering a SpEffect lists just that SpEffect; hovering any other block shows
+        /// none of them. Not hovering: the time-based rule, as before. Other types (sounds, blends, anim changes…) keep it.
         /// Skipped when DSAS's own "Solo Highlight Action On Hover" (all types) is enabled.
         /// </summary>
         public static void SoloSpEffectOnHover(DSAnimStudio.TaeEditor.TaeActionSimulationEnvironment sim, DSAnimStudio.DSAProj.Action act,
@@ -157,12 +158,19 @@ namespace SoulsAiStudio.App
                 if (hover == null) return;
                 var cursor = screen!.PlaybackCursor;
                 if (cursor == null || cursor.IsPlaying || cursor.Scrubbing) return;
-                if (!sim.NewSimulation_EvCheck_SpEffects(act)) return;
+                if (!ShownInViewportOnHover(sim, act)) return;
                 act.NewSimulationEnter = false;
                 act.NewSimulationExit = false;
                 act.NewSimulationActive = ReferenceEquals(act, hover);
             }
             catch (Exception) { } // never break DSAS's simulation
+        }
+
+        private static bool ShownInViewportOnHover(DSAnimStudio.TaeEditor.TaeActionSimulationEnvironment sim, DSAnimStudio.DSAProj.Action act)
+        {
+            if (sim.NewSimulation_EvCheck_SpEffects(act)) return true;
+            if (act.Type is 1 or 2 or 4 or 5 or 304 or 307) return true; // attack, bullet (4 = midair, Sekiro), common, throw, PC behavior
+            return DSAnimStudio.TaeEditor.TaeExtensionMethods.GetInternalSimTypeName(act)?.StartsWith("FFX__", StringComparison.Ordinal) == true;
         }
 
         /// <summary>
@@ -313,6 +321,29 @@ namespace SoulsAiStudio.App
 
         /// <summary>One of our (floating) windows is under the mouse: DSAS must not treat the click as a viewport / graph click.</summary>
         public static bool OurWindowHovered => App.Layout.OurWindowHovered;
+
+        // ---- mouse cursor: DSAS sets the OS cursor itself (always Arrow over the UI) and ignores ImGui's request ----
+        private static ImGuiMouseCursor _imguiCursor = ImGuiMouseCursor.Arrow;
+
+        /// <summary>Called by OSD after every window of the frame was built: remembers the cursor ImGui asked for.</summary>
+        public static void CaptureImGuiCursor()
+        {
+            try { _imguiCursor = ImGui.GetMouseCursor(); } catch (Exception) { _imguiCursor = ImGuiMouseCursor.Arrow; }
+        }
+
+        /// <summary>The OS cursor for what ImGui asked for this frame (I-beam over text, hand, resize arrows), else <paramref name="fallback"/>.</summary>
+        public static Microsoft.Xna.Framework.Input.MouseCursor ImGuiCursorOr(Microsoft.Xna.Framework.Input.MouseCursor fallback) => _imguiCursor switch
+        {
+            ImGuiMouseCursor.TextInput => Microsoft.Xna.Framework.Input.MouseCursor.IBeam,
+            ImGuiMouseCursor.Hand => Microsoft.Xna.Framework.Input.MouseCursor.Hand,
+            ImGuiMouseCursor.ResizeEW => Microsoft.Xna.Framework.Input.MouseCursor.SizeWE,
+            ImGuiMouseCursor.ResizeNS => Microsoft.Xna.Framework.Input.MouseCursor.SizeNS,
+            ImGuiMouseCursor.ResizeNESW => Microsoft.Xna.Framework.Input.MouseCursor.SizeNESW,
+            ImGuiMouseCursor.ResizeNWSE => Microsoft.Xna.Framework.Input.MouseCursor.SizeNWSE,
+            ImGuiMouseCursor.ResizeAll => Microsoft.Xna.Framework.Input.MouseCursor.SizeAll,
+            ImGuiMouseCursor.NotAllowed => Microsoft.Xna.Framework.Input.MouseCursor.No,
+            _ => fallback,
+        };
 
         public static bool GraphTakesMouse =>!GraphHidden && !App.Layout.OurWindowHovered;
 
@@ -528,6 +559,15 @@ namespace SoulsAiStudio.App
         /// Called by DSAS's Parameters panel after each integer field: StateInfo gets an ON/OFF toggle, the SpEffect id of a
         /// SpEffect event a "Lua" button (jump to / add its Goal.Interrupt branch).
         /// </summary>
+        private static readonly Lazy<MassEditPanel> _massEdit = new(() => new MassEditPanel());
+
+        /// <summary>Top of the Parameters window: with 2+ blocks selected, their common fields edited together.</summary>
+        public static void DrawMassEdit(DSAnimStudio.TaeEditor.TaeEditorScreen? screen, ref bool anyFieldFocused)
+        {
+            try { _massEdit.Value.Draw(screen, ref anyFieldFocused); }
+            catch (Exception ex) { App.ReportError("Edit selected blocks", ex); }
+        }
+
         public static void ParameterRowExtras(DSAnimStudio.DSAProj.Action? act, string? paramName, int paramIndex, int value)
         {
             try { StateInfoPanel.ParameterToggle(paramName, value); } catch (Exception ex) { App.ReportError("StateInfo toggle", ex); }

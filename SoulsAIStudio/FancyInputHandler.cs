@@ -406,7 +406,7 @@ namespace DSAnimStudio
                 switch (CursorType)
                 {
                     case MouseCursorType.Arrow:
-                        Microsoft.Xna.Framework.Input.Mouse.SetCursor(MouseCursor.Arrow);
+                        Microsoft.Xna.Framework.Input.Mouse.SetCursor(SoulsAiStudio.App.SasHooks.ImGuiCursorOr(MouseCursor.Arrow)); // [SAS] was always Arrow: ImGui's I-beam / hand / resize cursors never showed
                         //System.Windows.Forms.Cursor.Current = System.Windows.Forms.Cursors.Arrow;
                         break;
                     case MouseCursorType.DragX:

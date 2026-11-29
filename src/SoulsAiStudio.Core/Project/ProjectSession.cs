@@ -60,9 +60,12 @@ public sealed class ProjectSession
 
     public async Task<ScriptDocument> OpenAsync(ProjectScript script, CancellationToken ct = default)
     {
-        LuabndSource source = Catalog.Locate(script.Luabnd)
-            ?? throw new FileNotFoundException($"Luabnd '{script.Luabnd}' not found in mod or game.");
-        LuabndArchive archive = await Task.Run(() => Catalog.Open(script.Luabnd), ct);
+        ScriptCatalog catalog = CatalogFor(script);
+        LuabndSource source = catalog.Locate(script.Luabnd)
+            ?? throw new FileNotFoundException(script.IsExternal
+                ? $"Luabnd '{script.Luabnd}' not found in mod '{script.SourceModName}' or the game."
+                : $"Luabnd '{script.Luabnd}' not found in mod or game.");
+        LuabndArchive archive = await Task.Run(() => catalog.Open(script.Luabnd), ct);
         LuabndEntry entry = archive.Find(script.EntryPath)
             ?? throw new FileNotFoundException($"'{script.EntryPath}' is not in {script.Luabnd}.");
 
@@ -71,6 +74,22 @@ public sealed class ProjectSession
 
         string text = await _decompiler.DecompileAsync(entry.Bytes, entry.FileName, ct);
         return new ScriptDocument(script, text, wasBytecode: true, source);
+    }
+
+    private readonly Dictionary<string, ScriptCatalog> _otherMods = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The catalog a script is read from: the project's, or that of the other mod it comes from.</summary>
+    public ScriptCatalog CatalogFor(ProjectScript script) => script.IsExternal ? CatalogForMod(script.SourceMod!) : Catalog;
+
+    /// <summary>Catalog of another mod folder (read only), with this project's game folder.</summary>
+    public ScriptCatalog CatalogForMod(string modDir)
+    {
+        string mod = Path.GetFullPath(modDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        lock (_otherMods)
+        {
+            if (!_otherMods.TryGetValue(mod, out var c)) _otherMods[mod] = c = new ScriptCatalog(Project.GameDir, mod);
+            return c;
+        }
     }
 
     private readonly Dictionary<string, SemaphoreSlim> _luabndLocks = new(StringComparer.OrdinalIgnoreCase);
@@ -94,6 +113,8 @@ public sealed class ProjectSession
     /// </summary>
     public async Task<SaveResult> SaveAsync(ScriptDocument doc, string text, CancellationToken ct = default)
     {
+        if (doc.Script.IsExternal)
+            throw new InvalidOperationException($"{doc.Script.FileName} is read from another mod ({doc.Script.SourceModName}) to view only; it can't be saved.");
         string luabnd = doc.Script.Luabnd;
         SemaphoreSlim gate = LockFor(luabnd);
         await gate.WaitAsync(ct);

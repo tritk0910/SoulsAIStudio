@@ -53,6 +53,8 @@ namespace DSAnimStudio
         public float PCBehaviorHitboxOpacity;
         public float DummyPolyClusterOpacity;
         public float StationaryDummyPolyOpacity;
+        /// <summary>[SAS] Hovered DummyPoly ID keeps the stationary / cluster dimming (default false: every DummyPoly of that ID at full opacity).</summary>
+        public bool DimHoveredDummyPoly;
 
         public int DummyPolyClusterThreshold;
 
@@ -336,6 +338,13 @@ namespace DSAnimStudio
                 DummyPolyClusterThreshold = 2;
             ImGui.Separator();
             DoOpacitySlider("Stationary DummyPoly Opacity", ref StationaryDummyPolyOpacity);
+            bool fullOnHover = !DimHoveredDummyPoly; // [SAS]
+            fullOnHover = MenuBar.CheckboxDual("Highlight All DummyPoly of Hovered ID (incl. Non-Following)", fullOnHover);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Hovering a DummyPoly ID in Scene > Helpers shows every DummyPoly with that ID at full opacity,\n" +
+                                 "including the stationary ones that don't follow a bone (around the entity) and clustered ones.\n" +
+                                 "Off: they keep the Stationary / Cluster opacity above.");
+            DimHoveredDummyPoly = !fullOnHover;
             
             ImGui.Separator();
 

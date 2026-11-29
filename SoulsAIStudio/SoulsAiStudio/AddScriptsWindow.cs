@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Threading;
@@ -30,6 +31,9 @@ namespace SoulsAiStudio.App
         private bool _battleOnly = true;
         private bool _editedOnly;
         private bool _focusFilter;
+        /// <summary>Other mod folder the list comes from (its scripts are added view only); null = this project's mod.</summary>
+        private string? _sourceMod;
+        private List<string>? _otherMods;
 
         public AddScriptsWindow(SasApp app) => _app = app;
 
@@ -39,6 +43,7 @@ namespace SoulsAiStudio.App
         {
             _open = true;
             _focusFilter = true;
+            _otherMods = null; // re-list the mods folder on each open
             if (filter != null) _filter = filter;
             if (_scan == null) StartScan(); // rescan each time: the mod may have new luabnds
         }
@@ -49,7 +54,16 @@ namespace SoulsAiStudio.App
             if (session == null) return;
             _cts?.Cancel();
             var cts = _cts = new CancellationTokenSource();
-            _scan = Task.Run(() => session.Catalog.Scan(cts.Token));
+            string? other = _sourceMod;
+            var catalog = other == null ? session.Catalog : session.CatalogForMod(other);
+            _candidates = new List<ScriptCandidate>();
+            _scan = Task.Run(() =>
+            {
+                var r = catalog.Scan(cts.Token);
+                // Another mod: only what that mod has itself (the game's scripts are added from this project's list).
+                if (other != null) r.Scripts.RemoveAll(c => c.Source == LuabndSource.Game);
+                return r;
+            });
         }
 
         private void PollScan()
@@ -83,7 +97,11 @@ namespace SoulsAiStudio.App
                 focused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
                 var inProject = project.Scripts.Select(s => s.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-                ImGui.TextDisabled("Scripts of the mod's and the game's luabnds (the mod's copy wins). Tick the ones to add to this project.");
+                BuildSourcePicker(project);
+                if (_sourceMod == null)
+                    ImGui.TextDisabled("Scripts of the mod's and the game's luabnds (the mod's copy wins). Tick the ones to add to this project.");
+                else
+                    ImGui.TextColored(Theme.Warn, $"Scripts of \"{Path.GetFileName(_sourceMod)}\" are added VIEW ONLY: you can read, search and copy from them, never save them.");
                 ImGui.SetNextItemWidth(260);
                 if (_focusFilter) { ImGui.SetKeyboardFocusHere(); _focusFilter = false; }
                 ImGui.InputTextWithHint("##sas_add_filter", "Filter (e.g. 540, m11_02)", ref _filter, 64);
@@ -111,7 +129,93 @@ namespace SoulsAiStudio.App
             return focused;
         }
 
-        private static string Key(ScriptCandidate c) => $"{c.Luabnd}|{c.EntryPath}";
+        private string Key(ScriptCandidate c) => c.ToProjectScript(sourceMod: _sourceMod).Key;
+
+        private const string ThisMod = "This project's mod (and the game)";
+
+        /// <summary>Where the list comes from: this project's mod, or another mod folder (view only).</summary>
+        private void BuildSourcePicker(SasProject project)
+        {
+            _otherMods ??= OtherModFolders(project);
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted("Source");
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(320);
+            string current = _sourceMod == null ? ThisMod : Path.GetFileName(_sourceMod) + " (other mod, view only)";
+            if (ImGui.BeginCombo("##sas_add_source", current))
+            {
+                if (ImGui.Selectable(ThisMod, _sourceMod == null)) SetSource(null);
+                foreach (string m in _otherMods)
+                    if (ImGui.Selectable($"{Path.GetFileName(m)}##{m}", string.Equals(m, _sourceMod, StringComparison.OrdinalIgnoreCase))) SetSource(m);
+                ImGui.Separator();
+                if (ImGui.Selectable("Other mod folder...")) BrowseMod();
+                ImGui.EndCombo();
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Pick another Mod Engine mod (a folder with a script\\ folder) to read its AI scripts.\n" +
+                                 "They open read-only: nothing is ever written to that mod or saved from it.");
+            if (_sourceMod != null) { ImGui.SameLine(); ImGui.TextDisabled(_sourceMod.Replace("%", "%%")); }
+        }
+
+        private void SetSource(string? mod)
+        {
+            if (string.Equals(mod, _sourceMod, StringComparison.OrdinalIgnoreCase)) return;
+            _sourceMod = mod;
+            _selected.Clear();
+            _errors = new List<string>();
+            StartScan();
+        }
+
+        private void BrowseMod()
+        {
+            DSAnimStudio.Main.MainThreadLazyDispatch(() =>
+            {
+                using var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = "Mod folder to read AI scripts from (view only)", UseDescriptionForTitle = true };
+                if (_app.Project is { } p && Directory.GetParent(Full(p.ModDir.Length > 0 ? p.ModDir : p.GameDir)) is { } parent) dlg.InitialDirectory = parent.FullName;
+                if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+                string dir = Full(dlg.SelectedPath);
+                if (Path.GetFileName(dir).Equals("script", StringComparison.OrdinalIgnoreCase)) dir = Path.GetDirectoryName(dir)!; // picked mod\script
+                if (_app.Project is { } proj && IsProjectFolder(proj, dir)) { SetSource(null); return; }
+                if (!Directory.Exists(Path.Combine(dir, "script")))
+                {
+                    _app.Notify($"{Path.GetFileName(dir)} has no script folder: pick the mod folder (the one with script\\, chr\\, ...).");
+                    return;
+                }
+                if (_otherMods != null && !_otherMods.Contains(dir, StringComparer.OrdinalIgnoreCase)) _otherMods.Add(dir);
+                SetSource(dir);
+            });
+        }
+
+        private static string Full(string dir) => Path.GetFullPath(dir).TrimEnd('\\', '/');
+
+        private static bool IsProjectFolder(SasProject p, string dir) =>
+            (p.ModDir.Length > 0 && string.Equals(Full(p.ModDir), dir, StringComparison.OrdinalIgnoreCase))
+            || (p.GameDir.Length > 0 && string.Equals(Full(p.GameDir), dir, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>Mod folders next to this project's mod and in the game's <c>mods\</c> folder that have a <c>script\</c> folder.</summary>
+        private static List<string> OtherModFolders(SasProject p)
+        {
+            var roots = new List<string>();
+            if (p.ModDir.Length > 0 && Directory.GetParent(Full(p.ModDir)) is { } parent) roots.Add(parent.FullName);
+            if (p.GameDir.Length > 0) roots.Add(Path.Combine(p.GameDir, "mods"));
+            var result = new List<string>();
+            foreach (string root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    if (!Directory.Exists(root)) continue;
+                    foreach (string d in Directory.EnumerateDirectories(root))
+                    {
+                        string full = Full(d);
+                        if (IsProjectFolder(p, full) || !Directory.Exists(Path.Combine(full, "script"))) continue;
+                        if (!result.Contains(full, StringComparer.OrdinalIgnoreCase)) result.Add(full);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            result.Sort(StringComparer.OrdinalIgnoreCase);
+            return result;
+        }
 
         private void BuildTable(HashSet<string> inProject, float height)
         {
@@ -168,7 +272,7 @@ namespace SoulsAiStudio.App
         private void Add(SasProject project, HashSet<string> inProject)
         {
             var added = _selected.Where(c => !inProject.Contains(Key(c)))
-                .OrderBy(c => c.Luabnd).ThenBy(c => c.FileName).Select(c => c.ToProjectScript()).ToList();
+                .OrderBy(c => c.Luabnd).ThenBy(c => c.FileName).Select(c => c.ToProjectScript(sourceMod: _sourceMod)).ToList();
             if (added.Count == 0) return;
             project.Scripts.AddRange(added);
             _selected.Clear();

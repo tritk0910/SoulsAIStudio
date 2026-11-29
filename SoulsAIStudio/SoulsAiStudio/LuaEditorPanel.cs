@@ -115,6 +115,7 @@ namespace SoulsAiStudio.App
                 existing.Editor.SymbolProvider = (l, c) => SymbolAt(created, l, c);          // F2 rename, Ctrl+Click (LuaEditorPanel.Symbols.cs)
                 existing.Editor.RenameValidator = ValidateRename;
                 existing.Editor.FormatRequested += () => FormatDocument(created, notify: true);
+                existing.Editor.ReadOnly = script.IsExternal; // read from another mod: view only
                 _open.Add(existing);
             }
             if (afterLoad != null)
@@ -188,7 +189,7 @@ namespace SoulsAiStudio.App
 
         private void Save(OpenScript o)
         {
-            if (o.Doc == null || o.Saving != null || !o.IsDirty) return;
+            if (o.Doc == null || o.Saving != null || !o.IsDirty || o.Script.IsExternal) return;
             if (_app.Settings.FormatOnSave) FormatDocument(o, notify: true);
             o.SavingVersion = o.Editor.Version;
             o.SavingText = o.Editor.Text;
@@ -255,7 +256,8 @@ namespace SoulsAiStudio.App
                 bool keep = true;
                 var flags = o.IsDirty ? ImGuiTabItemFlags.UnsavedDocument : ImGuiTabItemFlags.None;
                 if (o == _selectTab) flags |= ImGuiTabItemFlags.SetSelected;
-                if (ImGui.BeginTabItem($"{o.Script.FileName}##{o.Script.Key}", ref keep, flags))
+                string tab = o.Script.IsExternal ? $"{o.Script.FileName} [{o.Script.SourceModName}]" : o.Script.FileName;
+                if (ImGui.BeginTabItem($"{tab}##{o.Script.Key}", ref keep, flags))
                 {
                     _active = o;
                     ImGui.EndTabItem();
@@ -352,7 +354,8 @@ namespace SoulsAiStudio.App
 
         private void BuildStatusLine(OpenScript o)
         {
-            if (o.Saving != null) ImGui.TextColored(Theme.Warn, "Saving...");
+            if (o.Script.IsExternal) ImGui.TextDisabled($"Read-only: from mod \"{o.Script.SourceModName}\" (view only, never saved)");
+            else if (o.Saving != null) ImGui.TextColored(Theme.Warn, "Saving...");
             else if (o.IsDirty) ImGui.TextColored(Theme.Warn, "● Modified — Ctrl+S to save to the mod folder");
             else ImGui.TextColored(Theme.Ok, "Saved");
             int dirty = DirtyCount;
