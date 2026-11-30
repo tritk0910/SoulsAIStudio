@@ -704,7 +704,7 @@ namespace SoulsAiStudio.App
                 string dir = _app.Project?.BackupDir is { Length: > 0 } b ? Path.Combine(b, "replaced-hkx") : Path.Combine(SasSettings.UserDataDir, "replaced-hkx");
                 Directory.CreateDirectory(dir);
                 string bak = Path.Combine(dir, $"{DateTime.Now:yyyyMMdd-HHmmss}-{AnimSlots.IdName(id)}.hkx");
-                File.WriteAllBytes(bak, old);
+                Core.IO.AtomicFile.WriteAllBytes(bak, old);
                 AnimSlotsBridge.ApplyReplace(id, _repBytes!);
                 _app.Notify($"Replaced the HKX of {AnimSlots.IdName(id)}. Old file saved to {bak}. Not saved into the anibnd yet: Ctrl+S (it backs the anibnd up first).");
             }

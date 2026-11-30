@@ -163,4 +163,34 @@ public class UnpackRepackTests
         Assert.Equal(text, File.ReadAllText(yabberFile).ReplaceLineEndings("\n"));
         Assert.Equal(text, LuabndArchive.LoadPacked(l.ModPackedPath(Map)).Find(Samples.Owl + "_battle.lua")!.GetText());
     }
+
+    // An archive from someone else's mod can carry any entry name: unpacking must never write outside the target folder.
+    [Theory]
+    [InlineData(@"N:\FDP\data\INTERROOT_win64\script\ai\..\..\..\..\..\escaped.lua")] // ".." past the root
+    [InlineData(@"C:\escaped.lua")]                                                     // rooted name
+    public void UnpackTo_EntryOutsideFolder_IsRefusedAndNothingIsWritten(string badName)
+    {
+        using var work = TempWorkDir.Create("unpack-unsafe");
+        var bnd = new BND4
+        {
+            Version = "07D7R6",
+            Format = Binder.Format.IDs | Binder.Format.Names1 | Binder.Format.Names2 | Binder.Format.Compression,
+            Unicode = true,
+            Extended = 4,
+            Compression = new DCX.NoCompressionInfo(),
+        };
+        bnd.Files.Add(new BinderFile(Binder.FileFlags.Flag1, 1000, @"N:\FDP\data\INTERROOT_win64\script\ai\out\bin\ok.lua", "x = 1\n"u8.ToArray()));
+        bnd.Files.Add(new BinderFile(Binder.FileFlags.Flag1, 1001, badName, "x = 2\n"u8.ToArray()));
+        string packed = Path.Combine(work.Path, "m99_00_00_00.luabnd");
+        bnd.Write(packed);
+
+        string dir = Path.Combine(work.Path, "mod", "script", "m99_00_00_00-luabnd-dcx");
+        var archive = LuabndArchive.LoadPacked(packed);
+        Assert.Throws<FormatException>(() => archive.UnpackTo(dir, "m99_00_00_00.luabnd.dcx"));
+        Assert.Throws<FormatException>(() => archive.UnpackPaths(dir));
+
+        Assert.False(Directory.Exists(dir)); // refused before the first file
+        Assert.Empty(Directory.EnumerateFiles(work.Path, "escaped.lua", SearchOption.AllDirectories));
+        Assert.False(File.Exists(@"C:\escaped.lua"));
+    }
 }

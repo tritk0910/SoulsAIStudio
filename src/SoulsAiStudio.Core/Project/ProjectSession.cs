@@ -272,7 +272,7 @@ public sealed class ProjectSession
                 string source = File.Exists(modPacked) ? modPacked : Catalog.GamePackedPath(luabnd);
                 if (!File.Exists(source)) throw new FileNotFoundException($"{luabnd}.luabnd.dcx not found in the mod or the game.");
                 LuabndArchive archive = LuabndArchive.LoadPacked(source);
-                EnsureWritable([Path.Combine(dir, WitchyBnd4Manifest.FileName)]);
+                EnsureWritable(archive.UnpackPaths(dir)); // every file, not just the manifest
                 using var own = WriteTracker.Track(dir);
                 var files = archive.UnpackTo(dir, luabnd + ".luabnd.dcx");
                 if (source == modPacked)

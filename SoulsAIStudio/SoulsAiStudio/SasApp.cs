@@ -678,7 +678,7 @@ namespace SoulsAiStudio.App
         public void BackupBeforeExternalWrite(string path)
         {
             if (!File.Exists(path)) return;
-            if (Session != null && Path.GetFullPath(path).StartsWith(Path.GetFullPath(Project!.ModDir), StringComparison.OrdinalIgnoreCase))
+            if (Session != null && !string.IsNullOrWhiteSpace(Project!.ModDir) && IsUnder(path, Project.ModDir)) // "Mod2\x" is not under "Mod"
                 Session.Backups.BackupBeforeSave(new[] { path });
             else
             {

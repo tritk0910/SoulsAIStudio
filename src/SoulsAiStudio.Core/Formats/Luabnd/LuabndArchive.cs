@@ -119,10 +119,12 @@ public sealed class LuabndArchive
     /// </summary>
     public IReadOnlyList<string> UnpackTo(string folder, string packedFileName)
     {
+        var paths = UnpackPaths(folder); // validates every entry before anything is written
         var written = new List<string>();
-        foreach (LuabndEntry e in _entries)
+        for (int i = 0; i < _entries.Count; i++)
         {
-            string disk = Path.Combine(folder, ToDiskPath(e.RelativePath));
+            LuabndEntry e = _entries[i];
+            string disk = paths[i];
             Directory.CreateDirectory(Path.GetDirectoryName(disk)!);
             AtomicFile.WriteAllBytes(disk, e.Bytes);
             written.Add(disk);
@@ -172,7 +174,7 @@ public sealed class LuabndArchive
         var written = new List<string>();
         foreach (LuabndEntry e in _entries.Where(e => e.IsModified))
         {
-            string disk = Path.Combine(folder, ToDiskPath(e.DiskPath));
+            string disk = EntryDiskPath(folder, e.DiskPath);
             AtomicFile.WriteAllBytes(disk, e.Bytes);
             written.Add(disk);
             e.MarkSaved();
@@ -180,7 +182,32 @@ public sealed class LuabndArchive
         return written;
     }
 
+    /// <summary>
+    /// Every path <see cref="UnpackTo"/> would write into <paramref name="folder"/>: one per entry (same order), then the
+    /// manifest. Throws <see cref="FormatException"/> when an entry name would land outside the folder.
+    /// </summary>
+    public IReadOnlyList<string> UnpackPaths(string folder)
+    {
+        var paths = _entries.Select(e => EntryDiskPath(folder, e.RelativePath)).ToList();
+        paths.Add(Path.Combine(Path.GetFullPath(folder), WitchyBnd4Manifest.FileName));
+        return paths;
+    }
+
     private static string ToDiskPath(string relative) => relative.Replace('\\', Path.DirectorySeparatorChar);
+
+    /// <summary>
+    /// Full disk path of an entry under <paramref name="folder"/>. Entry names come from the archive (possibly another
+    /// person's mod), so a rooted name or one using <c>..</c> to leave the folder is refused instead of written.
+    /// </summary>
+    private static string EntryDiskPath(string folder, string relative)
+    {
+        string root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string rel = ToDiskPath(relative);
+        string full = Path.GetFullPath(Path.Combine(root, rel));
+        if (rel.Length == 0 || Path.IsPathRooted(rel) || !full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            throw new FormatException($"Entry '{relative}' would be written outside '{folder}'; the archive is damaged or unsafe, nothing was unpacked.");
+        return full;
+    }
 
     private static string StripRoot(string name, string root) =>
         root.Length > 0 && name.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) ? name[(root.Length + 1)..] : name;

@@ -37,7 +37,10 @@ public sealed class CharacterLocator(string gameDir, string modDir)
         HasMod ? Path.Combine(modDir, "chr", chrId + ".chrbnd.dcx") : null,
         Path.Combine(gameDir, "chr", chrId + ".chrbnd.dcx"));
 
-    private bool IsInMod(string path) => HasMod && path.StartsWith(Path.GetFullPath(modDir), StringComparison.OrdinalIgnoreCase);
+    // Trailing separator: "Mod2\x" is not in "Mod".
+    private bool IsInMod(string path) => HasMod && Path.GetFullPath(path).StartsWith(
+        Path.GetFullPath(modDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar,
+        StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Read-only view of a game anibnd: a copy under <paramref name="viewDir"/> (refreshed when the game file changes),
