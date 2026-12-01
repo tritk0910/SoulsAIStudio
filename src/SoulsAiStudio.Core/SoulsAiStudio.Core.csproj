@@ -9,5 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\SoulsAssetPipeline\SoulsFormats\SoulsFormats.csproj" />
+    <!-- Havok 2016 (Sekiro) read/write for animation editing: vendored from Smithbox 3.0.0 (GPLv3), see Lib/SmithboxHavok. -->
+    <ProjectReference Include="..\..\Lib\SmithboxHavok\Havok.Files\Havok.Files.csproj" />
   </ItemGroup>
 </Project>

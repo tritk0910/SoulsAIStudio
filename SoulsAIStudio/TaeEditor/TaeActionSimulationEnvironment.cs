@@ -1253,6 +1253,7 @@ namespace DSAnimStudio.TaeEditor
 
         public void NewSimulation_DoRightClick(DSAProj.Action ev)
         {
+            SoulsAiStudio.App.SasHooks.BlockRightClicked(ev); // [SAS] "Revert to Game" popup for blocks that differ from the game's anibnd
             if (NewSimulation_EvCheck_PlaySound(ev))
                 PlayOneShotSoundOfBox(ev, true);
             else if (NewSimulation_EvCheck_RumbleCam(ev))

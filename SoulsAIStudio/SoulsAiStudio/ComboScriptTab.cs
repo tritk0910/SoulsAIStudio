@@ -93,6 +93,8 @@ namespace SoulsAiStudio.App
             ImGui.SameLine();
             if (ImGui.Checkbox("Loop", ref _loop)) { _app.Settings.ComboScriptLoop = _loop; _app.Settings.Save(); if (!_loop) _looping = false; }
             ImGui.SameLine();
+            if (ComboTimelineBar.EarlyCancelToggle(_app)) _previewKey = null; // re-resolve the cuts
+            ImGui.SameLine();
             ImGui.SetNextItemWidth(150);
             if (ImGui.BeginCombo("##sas_combo_examples", "Examples…"))
             {
@@ -124,6 +126,7 @@ namespace SoulsAiStudio.App
             try { DrawCutOptions(); }
             finally { ImGui.EndChild(); }
 
+            if (_preview.Count > 0 && _preview.All(p => p != null)) ComboTimelineBar.Draw("sas_combo_bake_manual", _preview!, _app.Bridge);
             DrawPreview();
         }
 
@@ -199,7 +202,12 @@ namespace SoulsAiStudio.App
                         if (p == null) ImGui.TextDisabled("(character not loaded)");
                         else if (p.Missing) ImGui.TextColored(Theme.Error, p.CutReason);
                         else if (p.Warn) ImGui.TextColored(Theme.Warn, p.CutReason);
-                        else ImGui.Text(p.CutReason + (p.EndFrame < p.TotalFrames ? $"  (f{p.EndFrame:0}, {p.EndFrame / 30f:0.00} s)" : ""));
+                        else
+                        {
+                            var reason = p.CutReason + (p.EndFrame < p.TotalFrames ? $"  (f{p.EndFrame:0}, {p.EndFrame / 30f:0.00} s)" : "");
+                            if (p.EarlyCut) ImGui.TextColored(Theme.Accent, reason); else ImGui.Text(reason);
+                            if (p.BlendIn > 0) { ImGui.SameLine(); ImGui.TextDisabled($"· blends in {p.BlendIn:0} f"); }
+                        }
                     }
                     foreach (var d in _parsed.Diagnostics)
                     {

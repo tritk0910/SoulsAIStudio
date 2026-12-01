@@ -205,7 +205,37 @@ namespace SoulsAiStudio.App
 
         /// <summary>One combo step as planned: frames StartFrame–EndFrame of TotalFrames (TAE frames), and why it ends there.</summary>
         /// <param name="Warn">The requested cut was not found in the TAE, so the anim plays to its end.</param>
-        public sealed record ComboPlan(int AnimId, float EndFrame, float TotalFrames, string CutReason, bool Missing, float StartFrame = 0, bool Warn = false);
+        /// <param name="BlendIn">Frames this anim crossfades in from the previous step (its Blend event; 0 for the first step).</param>
+        /// <param name="EarlyCut">The cut is where an ActivateJumpTableEarly (event 300) opens the window, before the window itself.</param>
+        public sealed record ComboPlan(int AnimId, float EndFrame, float TotalFrames, string CutReason, bool Missing, float StartFrame = 0, bool Warn = false,
+            float BlendIn = 0, bool EarlyCut = false);
+
+        /// <summary>
+        /// Cut at an ActivateJumpTableEarly (TAE event 300) that opens the cancel window sooner, as Smithbox's Combo Viewer
+        /// does (on by default). Set by SasApp from <see cref="SasSettings.ComboApplyEarlyCancels"/>.
+        /// </summary>
+        public bool ApplyEarlyCancels { get; set; } = true;
+
+        /// <summary>The steps' plans as one continuous timeline (TAE frames); missing steps are left out.</summary>
+        public static SoulsAiStudio.Core.Combo.ComboBake Bake(IReadOnlyList<ComboPlan> plans) =>
+            SoulsAiStudio.Core.Combo.ComboTiming.Bake(plans.Where(p => !p.Missing)
+                .Select(p => new SoulsAiStudio.Core.Combo.ComboBakeStep(p.AnimId, p.StartFrame, p.EndFrame, p.BlendIn, p.CutReason)).ToList());
+
+        /// <summary>While a combo plays: the step index and the clip frame it shows (TAE frames); null otherwise.</summary>
+        public (int Index, float ClipFrame)? ComboPosition
+        {
+            get
+            {
+                try
+                {
+                    var c = zzz_DocumentManager.CurrentDocument?.EditorScreen?.Graph?.ViewportInteractor?.Combo;
+                    float snap = TaeExtensionMethods.GetCurrentSnapInterval();
+                    if (c == null || snap <= 0 || c.PlaybackState is not (NewCombo.PlaybackStates.Playing or NewCombo.PlaybackStates.Finished)) return null;
+                    return (c.CurrentIndex, c.CurrentEntryPlaybackPosition / snap);
+                }
+                catch (Exception) { return null; }
+            }
+        }
 
         /// <summary>One anim to play and how it ends. ForcedCut/EndFrame (TAE frames) win over Cut.</summary>
         public sealed record ComboRequest(int AnimId, ComboCut Cut, float? ForcedCut = null, string? ForcedReason = null,
@@ -282,13 +312,29 @@ namespace SoulsAiStudio.App
         public IReadOnlyList<(int Flag, float Frame)> GetJumpTableEvents(int animId) =>
             Events(animId, a => a.Type == JumpTableEventType).Select(e => (e.Value, e.Frame)).ToList();
 
-        /// <summary>Start frame of the anim's "End If AI ComboAttack Queued" window (where a queued next anim takes over), or null.</summary>
-        public float? GetComboQueuedFrame(int animId)
+        /// <summary>
+        /// Where a queued next anim takes over: the start of the anim's "End If AI ComboAttack Queued" window, or earlier where
+        /// an ActivateJumpTableEarly event opens it (when <see cref="ApplyEarlyCancels"/>). Null when there is neither.
+        /// </summary>
+        public float? GetComboQueuedFrame(int animId) =>
+            SoulsAiStudio.Core.Combo.ComboTiming.FindCancel(ComboEvents(animId), ComboAttackQueuedFlag).Get(ApplyEarlyCancels);
+
+        /// <summary>Every TAE event of an anim in TAE frames (for combo timing). Empty if not loaded.</summary>
+        public IReadOnlyList<TaeEventData> ComboEvents(int animId)
         {
-            foreach (var (flag, frame) in GetJumpTableEvents(animId))
-                if (flag == ComboAttackQueuedFlag) return frame;
-            return null;
+            try
+            {
+                var doc = zzz_DocumentManager.CurrentDocument;
+                var proj = doc?.EditorScreen?.Proj;
+                if (doc == null || proj == null || !doc.EditorScreen.IsFileOpen) return Array.Empty<TaeEventData>();
+                var taeAnim = proj.SAFE_GetFirstAnimationFromFullID(SplitAnimID.FromFullID(doc.GameRoot, animId));
+                return taeAnim == null ? Array.Empty<TaeEventData>() : ComboEvents(taeAnim, TaeExtensionMethods.GetCurrentSnapInterval());
+            }
+            catch (Exception) { return Array.Empty<TaeEventData>(); }
         }
+
+        private static List<TaeEventData> ComboEvents(DSAProj.Animation taeAnim, float snap) =>
+            taeAnim.SAFE_GetActions().Select(a => new TaeEventData(a.Type, a.StartTime / snap, a.EndTime / snap, a.ParameterBytes ?? Array.Empty<byte>())).ToList();
 
         /// <summary>(s32 at 0x0, start frame, end frame) of the matching events of an anim, sorted by time.</summary>
         private static IReadOnlyList<(int Value, float Frame, float EndFrame)> Events(int animId, Func<DSAProj.Action, bool> match)
@@ -347,7 +393,7 @@ namespace SoulsAiStudio.App
                 float start = Math.Clamp(req.StartFrame ?? 0, 0, total);
                 float end = total;
                 string reason = "anim end";
-                bool warn = false;
+                bool warn = false, earlyCut = false;
                 if (req.EndFrame is float ef) { end = ef; reason = "end frame (script)"; }
                 else if (req.ForcedCut is float fc) { end = fc; reason = req.ForcedReason ?? "forced cut"; }
                 else if (req.Cut.SpEffectId is int sp)
@@ -371,14 +417,25 @@ namespace SoulsAiStudio.App
                 }
                 else if (req.Cut.JumpTableFlag >= 0)
                 {
-                    float? f = FirstFrame(taeAnim, snap, a => a.Type == JumpTableEventType, req.Cut.JumpTableFlag);
+                    // Smithbox's rule: the window open from the step's start on, or sooner where event 300 opens it early.
+                    var cancel = SoulsAiStudio.Core.Combo.ComboTiming.FindCancel(ComboEvents(taeAnim, snap), req.Cut.JumpTableFlag, start);
                     string name = req.Cut.JumpTableFlag == ComboAttackQueuedFlag ? "ComboAttack Queued" : $"JumpTable {req.Cut.JumpTableFlag}";
-                    if (f is float jf) { end = jf; reason = name; }
+                    if (cancel.Get(ApplyEarlyCancels) is float jf)
+                    {
+                        end = jf;
+                        earlyCut = cancel.IsEarly(ApplyEarlyCancels);
+                        reason = earlyCut ? $"{name} opened early (ActivateJumpTableEarly f{jf:0}" + (cancel.Normal is float n ? $", window f{n:0})" : ")") : name;
+                    }
                     else { reason = $"no {name} → anim end"; warn = true; }
                 }
                 end = Math.Clamp(end, start, total);
-                plans.Add(new ComboPlan(req.AnimId, end, total, reason, Missing: false, start, warn));
-                entries.Add(new NewCombo.Entry { AnimationID = id, StartFrame = start, EndFrame = end, BlendDuration = -1, IsLoop = false });
+                bool firstStep = plans.Count(p => !p.Missing) == 0;
+                float blendIn = firstStep ? 0 : SoulsAiStudio.Core.Combo.ComboTiming.BlendIn(ComboEvents(taeAnim, snap));
+                plans.Add(new ComboPlan(req.AnimId, end, total, reason, Missing: false, start, warn, blendIn, earlyCut));
+                // Later steps: the crossfade the timeline bar shows, in frames. DSAS's own -1 only reads a Blend event that is
+                // the anim's FIRST action, so an anim whose Blend sits further down would play with a hard cut.
+                // First step: -1 = DSAS's usual blend from whatever was playing before the combo.
+                entries.Add(new NewCombo.Entry { AnimationID = id, StartFrame = start, EndFrame = end, BlendDuration = firstStep ? -1 : blendIn, IsLoop = false });
             }
 
             if (!play || entries.Count == 0) return plans;

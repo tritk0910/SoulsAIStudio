@@ -274,11 +274,12 @@ namespace SoulsAiStudio.App
             ImGui.TextDisabled(path.Count == 0 ? "no anims in this path"
                 : string.Join(" → ", path.Select(p => p.Cut != null ? p.Step.AnimId + " (SpEffect cut)" : p.Step.AnimId.ToString())));
             ImGui.PopTextWrapPos();
+            if (ComboTimelineBar.EarlyCancelToggle(_app)) { _queuedFrames.Clear(); _stats = null; _plan = null; } // cut frames changed
 
             DrawStatistics();
             ComputeHasNext();
             ImGui.Separator();
-            ImGui.BeginChild("##sas_combo_tree", new Vector2(0, _plan != null ? -110 : 0), false);
+            ImGui.BeginChild("##sas_combo_tree", new Vector2(0, _plan != null ? -160 : 0), false);
             int? cutBy = null;
             try { DrawNodes(_nodes, 0, 0, ref cutBy); }
             finally { ImGui.EndChild(); }
@@ -718,6 +719,7 @@ namespace SoulsAiStudio.App
             ImGui.Separator();
             int playing = _app.Bridge.ComboIndex;
             int idx = 0;
+            ComboTimelineBar.Draw("sas_combo_bake_lua", _plan!, _app.Bridge);
             ImGui.BeginChild("##sas_combo_plan", Vector2.Zero, false);
             try
             {
@@ -725,7 +727,8 @@ namespace SoulsAiStudio.App
                 {
                     if (p.Missing) { ImGui.TextColored(Theme.Error, $"{ComboScript.FormatAnimId(p.AnimId)}: {p.CutReason}"); continue; }
                     var col = idx == playing ? Theme.Ok : Theme.Dim;
-                    ImGui.TextColored(col, $"{(idx == playing ? "▶" : " ")} {ComboScript.FormatAnimId(p.AnimId)}  frames 0–{p.EndFrame:0} / {p.TotalFrames:0}  ({p.CutReason})");
+                    string blend = p.BlendIn > 0 ? $", blends in {p.BlendIn:0} f" : "";
+                    ImGui.TextColored(col, $"{(idx == playing ? "▶" : " ")} {ComboScript.FormatAnimId(p.AnimId)}  frames {p.StartFrame:0}–{p.EndFrame:0} / {p.TotalFrames:0}  ({p.CutReason}{blend})");
                     idx++;
                 }
             }

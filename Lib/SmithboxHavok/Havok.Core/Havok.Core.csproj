@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Vendored from Smithbox 3.0.0 (GPLv3, see ../LICENSE), Havok/Havok.Core; retargeted to net9.0, only the hk2016 (Sekiro) registry kept. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <Platforms>AnyCPU;x64</Platforms>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <RootNamespace>Havok</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="Res\*.xml" Link="Res\SmithboxHavok\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

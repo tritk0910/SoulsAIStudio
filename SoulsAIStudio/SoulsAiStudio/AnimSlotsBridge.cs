@@ -224,6 +224,13 @@ namespace SoulsAiStudio.App
 
         // ---------------------------------------------------------------- replace
 
+        /// <summary>Bytes of the loaded anibnd's file with binder ID <paramref name="binderId"/> (skeleton 1000000, compendium 7000000…), or null.</summary>
+        public static byte[]? BinderFileBytes(int binderId) =>
+            Tae is { } t && Binder(t)?.Files.FirstOrDefault(f => f.ID == binderId) is { } f ? f.Bytes : null;
+
+        /// <summary>The loaded anibnd's binder object (changes when DSAS loads another file), for caches keyed on it.</summary>
+        public static object? BinderIdentity => Tae is { } t ? Binder(t) : null;
+
         /// <summary>The HKX file bytes the anibnd holds for <paramref name="id"/>, or null when it has none of its own.</summary>
         public static byte[]? CurrentHkx(int id) =>
             Tae is { } t && Binder(t)?.Files.FirstOrDefault(f => f.ID == AnimSlots.HkxBinderId(id)) is { } f ? f.Bytes : null;

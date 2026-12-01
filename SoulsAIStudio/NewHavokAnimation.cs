@@ -52,7 +52,7 @@ namespace DSAnimStudio
             {
                 if (cl is HKX.HKASplineCompressedAnimation asSplineCompressedAnim)
                 {
-                    return new HavokAnimationData_SplineCompressed(id.GetFullID(doc.GameRoot), name, asSplineCompressedAnim);
+                    return new SoulsAiStudio.App.SasSplineAnimationData(id.GetFullID(doc.GameRoot), name, asSplineCompressedAnim); // [SAS] last frame of multi-block clips
                 }
                 else if (cl is HKX.HKAInterleavedUncompressedAnimation asInterleavedUncompressedAnim)
                 {

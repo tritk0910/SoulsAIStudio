@@ -569,6 +569,7 @@ namespace DSAnimStudio.ImguiOSD
                                 var animsList = category.SAFE_GetAnimations();
                                 foreach (var anim in animsList)
                                 {
+                                    if (SoulsAiStudio.App.SasHooks.HideAnimInList(proj, anim, Document.EditorScreen.SelectedAnim)) continue; // [SAS] "Used" filter (behavior file names)
                                     if (Main.Debug.EnableAnimListDebug)
                                     {
                                         float lineX = windowPos.X;

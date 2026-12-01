@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Clips written by the ported Smithbox Havok stack (Core/Anim/Editing) read back through DS Anim Studio's own
+       Havok reader (SoulsAssetPipeline: HKX.GenFakeFromTagFile + HavokAnimationData_SplineCompressed), the path the
+       app plays Sekiro clips with. SoulsAssetPipeline is net9.0-windows, hence a project of its own. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <RollForward>LatestMajor</RollForward>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\SoulsAiStudio.Core.Tests\TestSupport\TestPaths.cs" Link="TestSupport\TestPaths.cs" />
+    <Compile Include="..\SoulsAiStudio.Core.Tests\TestSupport\OodleSupport.cs" Link="TestSupport\OodleSupport.cs" />
+    <!-- The app's fix of DSAS's last-frame bug, compiled here as shipped (it only needs SoulsAssetPipeline). -->
+    <Compile Include="..\..\SoulsAIStudio\SoulsAiStudio\SasSplineAnimationData.cs" Link="App\SasSplineAnimationData.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SoulsAiStudio.Core\SoulsAiStudio.Core.csproj" />
+    <ProjectReference Include="..\..\SoulsAssetPipeline\SoulsAssetPipeline\SoulsAssetPipeline.csproj" />
+  </ItemGroup>
+</Project>

@@ -66,6 +66,14 @@ namespace SoulsAiStudio.App
         public float GraphRowHeight { get; set; } = 16f;
         /// <summary>While actions are selected in the TAE graph, the other blocks and the background are darkened.</summary>
         public bool GraphDimUnselected { get; set; } = true;
+        /// <summary>TAE graph: colored strip on blocks that differ from the game's anibnd (modified / added). See <see cref="TaeVanilla"/>.</summary>
+        public bool GraphMarkVanillaChanges { get; set; } = true;
+        /// <summary>Combo Player: cut a step where an ActivateJumpTableEarly (TAE 300) opens its cancel window early (Smithbox rule).</summary>
+        public bool ComboApplyEarlyCancels { get; set; } = true;
+        /// <summary>Root Motion window: draw the selected anim's root path (and its markers) in the viewport.</summary>
+        public bool ShowRootPath { get; set; } = true;
+        /// <summary>Root Motion window: draw the Lua distance rings of the selected anim in the viewport.</summary>
+        public bool ShowDistanceRings { get; set; } = true;
         public bool CenterPlayheadWhileScrubbing { get; set; } = false; // renamed from FollowPlayheadWhileScrubbing so the new default (off, DSAS 4.9.9 drag) applies
         /// <summary>
         /// TAE graph: use DSAS 5.0's "Relative Timeline Scrub" (mouse is warped onto the playhead, the graph re-centers on it

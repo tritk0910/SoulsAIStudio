@@ -93,6 +93,11 @@ namespace SoulsAiStudio.App
                     if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Swap two animation ids (events, HKX files and the animations that borrow them)");
                     if (DSAnimStudio.ImguiOSD.Tools.SimpleClickButton("Add##sas_at_add")) App.OpenAnimSlots(add: true);
                     if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Add a new empty animation: Override HKX of an existing one, or a .hkx file for this character");
+                    var used = App.UsedFilter;
+                    if (DSAnimStudio.ImguiOSD.Tools.SimpleClickButton(used.Enabled ? "Used*##sas_at_used" : "Used##sas_at_used")) used.Enabled = !used.Enabled;
+                    if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                        ImGui.SetTooltip((used.Enabled ? "On" : "Off") + ": show only the animations the character's behavior file (c####.behbnd.dcx) names.\n" +
+                                         "The selected animation always stays visible." + (used.Status is { } st ? "\n" + st : ""));
                     ImGui.EndDisabled();
                 }
                 finally { ImGui.EndMenuBar(); }
@@ -759,6 +764,50 @@ namespace SoulsAiStudio.App
             text = Dim(text, 0.5f);
         }
 
+        /// <summary>
+        /// After a block is drawn: a strip on its left edge when it differs from the game's anibnd (orange = modified,
+        /// green = added; see <see cref="TaeVanilla"/>). Same coordinates as DSAS's block fill.
+        /// </summary>
+        public static void DrawVanillaMark(DSAnimStudio.DSAProj.Action act, Microsoft.Xna.Framework.Vector2 topLeft, Microsoft.Xna.Framework.Vector2 bottomRight)
+        {
+            try
+            {
+                if (App.Vanilla.StatusOf(act) is not { } status) return;
+                var c = status == SoulsAiStudio.Core.Tae.TaeVanillaStatus.Added ? new Microsoft.Xna.Framework.Color(100, 220, 100) : new Microsoft.Xna.Framework.Color(255, 150, 50);
+                float w = Math.Min(4f, Math.Max(1f, bottomRight.X - topLeft.X));
+                DSAnimStudio.ImGuiDebugDrawer.DrawRect(topLeft, new Microsoft.Xna.Framework.Vector2(w, bottomRight.Y - topLeft.Y), c);
+            }
+            catch (Exception) { } // never break the graph over a marker
+        }
+
+        /// <summary>Animations list (Window.Animations): true = skip this row ("Used" filter on and the behavior file never names it).</summary>
+        public static bool HideAnimInList(DSAnimStudio.DSAProj? proj, DSAnimStudio.DSAProj.Animation anim, DSAnimStudio.DSAProj.Animation? selected)
+        {
+            try { return App.UsedFilter.Hide(proj, anim, selected); }
+            catch (Exception) { return false; } // never hide rows over an error
+        }
+
+        /// <summary>Right-click on a graph block (TaeActionSimulationEnvironment): "Revert to Game" popup when it differs from the game.</summary>
+        public static void BlockRightClicked(DSAnimStudio.DSAProj.Action ev)
+        {
+            try { App.Revert.RequestPopup(ev); }
+            catch (Exception ex) { App.ReportError("Revert to Game", ex); }
+        }
+
+        /// <summary>DBG.DrawPrimitives: root path + Lua distance rings (Root Motion window).</summary>
+        public static void DrawRootMotionOverlay()
+        {
+            try { App.DrawRootMotionOverlay(); }
+            catch (Exception) { } // an overlay must never break the viewport
+        }
+
+        /// <summary>DBG.DrawPrimitives: onion skin / bone trail / compare skeleton (Animation Viewer window).</summary>
+        public static void DrawViewerOverlays()
+        {
+            try { App.DrawViewerOverlays(); }
+            catch (Exception) { }
+        }
+
         /// <summary>Over the rows' background, under the blocks: darker while actions are selected.</summary>
         public static void DimGraphBackground(List<DSAnimStudio.DSAProj.Action> selected, float width, float height)
         {
@@ -779,6 +828,14 @@ namespace SoulsAiStudio.App
             }
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("While one or more blocks are selected, the other blocks and the background are darkened.");
+            if (ImGui.MenuItem("Mark Changes vs Game", "", App.Settings.GraphMarkVanillaChanges))
+            {
+                App.Settings.GraphMarkVanillaChanges = !App.Settings.GraphMarkVanillaChanges;
+                App.Settings.Save();
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Strip on the left of blocks that differ from the game's anibnd: orange = modified, green = added.\n" +
+                                 "Souls AI → Changes vs Game lists what changed, and the removed events.");
             float h = GraphRowHeight;
             ImGui.SetNextItemWidth(160);
             if (ImGui.SliderFloat("Row Height (Ctrl+Shift+Wheel)", ref h, GraphRowHeightMin, GraphRowHeightMax, "%.0f px"))
@@ -946,6 +1003,7 @@ namespace SoulsAiStudio.App
             App.BackupBeforeExternalWrite(path);
             using var own = SoulsAiStudio.Core.IO.OwnWriteTrackerExtensions.Track(App.FileWatch, path); // our save: not an external change
             SoulsAiStudio.Core.IO.AtomicFile.WriteAllBytes(path, bytes);
+            if (path.EndsWith(".anibnd.dcx", StringComparison.OrdinalIgnoreCase)) App.AfterAnibndSaved(path); // animation checks: notification only
         }
     }
 }

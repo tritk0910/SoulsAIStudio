@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Vendored from Smithbox 3.0.0 (GPLv3), Havok/Havok.Files; net9.0, hk2016 (Sekiro) class set only. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <Platforms>AnyCPU;x64</Platforms>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <RootNamespace>Havok.Files</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Havok.Core\Havok.Core.csproj" />
+    <ProjectReference Include="..\Havok.Formats\Havok.Formats.csproj" />
+    <ProjectReference Include="..\Havok.Shared\Havok.Shared.csproj" />
+    <ProjectReference Include="..\Classes\Havok.hk2016\Havok.hk2016.csproj" />
+  </ItemGroup>
+</Project>

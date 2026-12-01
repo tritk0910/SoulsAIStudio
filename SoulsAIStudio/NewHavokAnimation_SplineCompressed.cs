@@ -28,7 +28,7 @@ namespace DSAnimStudio
 
         public NewHavokAnimation_SplineCompressed(long id, string name, NewAnimSkeleton_HKX skeleton, 
             HKX.HKADefaultAnimatedReferenceFrame refFrame, HKX.HKAAnimationBinding binding, HKX.HKASplineCompressedAnimation anim, NewAnimationContainer container, int fileSize)
-            : base(new HavokAnimationData_SplineCompressed(id, name, skeleton.OriginalHavokSkeleton, refFrame, binding, anim), fileSize)
+            : base(new SoulsAiStudio.App.SasSplineAnimationData(id, name, skeleton.OriginalHavokSkeleton, refFrame, binding, anim), fileSize) // [SAS] last frame of multi-block clips
         {
         }
 

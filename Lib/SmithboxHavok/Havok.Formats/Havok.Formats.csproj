@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Vendored from Smithbox 3.0.0 (GPLv3), Havok/Havok.Formats; net9.0, SoulsFormats = SoulsAssetPipeline's. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <Platforms>AnyCPU;x64</Platforms>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <RootNamespace>Havok.Formats</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Havok.Core\Havok.Core.csproj" />
+    <ProjectReference Include="..\..\..\SoulsAssetPipeline\SoulsFormats\SoulsFormats.csproj" />
+  </ItemGroup>
+</Project>

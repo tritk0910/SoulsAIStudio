@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Vendored from Smithbox 3.0.0 (GPLv3): Sekiro's Havok 2016 classes generated from HavokTypeRegistry20160200.xml. Don't edit Autogen. net9.0. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <Platforms>AnyCPU;x64</Platforms>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <RootNamespace>Havok.hk2016</RootNamespace>
+    <NoWarn>$(NoWarn);CS8618;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS8933;CS0108;CS0109</NoWarn>
+    <DefineConstants>$(DefineConstants);HK2016</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\NavMeshEdit.cs" Link="Manual\NavMeshEdit.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Havok.Core\Havok.Core.csproj" />
+    <ProjectReference Include="..\..\Havok.Formats\Havok.Formats.csproj" />
+    <ProjectReference Include="..\..\Havok.Shared\Havok.Shared.csproj" />
+  </ItemGroup>
+</Project>

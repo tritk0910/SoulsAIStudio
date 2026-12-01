@@ -375,6 +375,7 @@ namespace DSAnimStudio
                     mdl.DrawAllPrimitiveShapes();
                 }
             }
+            SoulsAiStudio.App.SasHooks.DrawRootMotionOverlay(); // [SAS] root path + Lua distance rings (Root Motion window)
 
             if (Main.HelperDraw.EnableSoundInstanceTransforms || Main.HelperDraw.EnableSoundInstanceNames)
             {
@@ -437,6 +438,8 @@ namespace DSAnimStudio
                     m.DrawRemoPrims();
                 }
             }
+
+            SoulsAiStudio.App.SasHooks.DrawViewerOverlays(); // [SAS] onion skin / bone trail / compare skeleton (Animation Viewer)
 
             //GFX.SpriteBatchBeginForText();
 

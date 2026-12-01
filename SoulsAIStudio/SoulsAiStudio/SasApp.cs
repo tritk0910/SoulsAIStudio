@@ -26,6 +26,12 @@ namespace SoulsAiStudio.App
         public DsasBridge Bridge { get; } = new();
         public Workspaces Workspaces { get; }
         public SpEffectLuaLink SpEffectLink { get; }
+        /// <summary>The loaded character's TAE compared with the game's anibnd (Changes vs Game window, graph markers).</summary>
+        public TaeVanilla Vanilla { get; }
+        /// <summary>Puts events of the selected animation back as the game has them (block right-click, Changes vs Game window).</summary>
+        public TaeVanillaRevert Revert { get; }
+        /// <summary>"Used" filter of the animation list: hides animations the behavior file never names.</summary>
+        public BehaviorUseFilter UsedFilter { get; }
         private bool _autoLoadCharacter;
         /// <summary>Set when a project is opened: its character is reloaded even if it is the one already open.</summary>
         private bool _reloadIfAlreadyLoaded;
@@ -45,6 +51,10 @@ namespace SoulsAiStudio.App
         private readonly AnimSlotsWindow _animSlots;
         private readonly FindInScriptsPanel _findScripts;
         private readonly AddScriptsWindow _addScripts;
+        private readonly TaeVanillaPanel _vanillaPanel;
+        private readonly RootMotionPanel _rootMotion;
+        private readonly AnimViewerTools _viewerTools;
+        private readonly AnimationChecksWindow _animChecks;
         private readonly List<string> _errors = new();
         private Task<SasProject>? _openingProject;
         private SasInputProbe? _probe;
@@ -63,6 +73,14 @@ namespace SoulsAiStudio.App
             _animSlots = new AnimSlotsWindow(this);
             _findScripts = new FindInScriptsPanel(this);
             _addScripts = new AddScriptsWindow(this);
+            Vanilla = new TaeVanilla(this);
+            Revert = new TaeVanillaRevert(this);
+            UsedFilter = new BehaviorUseFilter(this);
+            _vanillaPanel = new TaeVanillaPanel(this);
+            _rootMotion = new RootMotionPanel(this, _editor);
+            _viewerTools = new AnimViewerTools(this);
+            _animChecks = new AnimationChecksWindow(this);
+            Bridge.ApplyEarlyCancels = Settings.ComboApplyEarlyCancels;
             Workspaces = new Workspaces(this, new Dictionary<string, (Func<bool>, Action<bool>)>
             {
                 ["sas:project"] = (() => _scripts.IsOpen, v => _scripts.IsOpen = v),
@@ -224,6 +242,12 @@ namespace SoulsAiStudio.App
             focused |= _findScripts.Build(); // also cancels its search when the project closes
             SpEffectLink.DrawRequested(); // SpEffect popup opened from the Combo panel
             focused |= _finder.Build(); // works with any loaded character, project or not
+            Vanilla.Update(needed: _vanillaPanel.IsOpen || Settings.GraphMarkVanillaChanges, wantSummary: _vanillaPanel.IsOpen);
+            focused |= _vanillaPanel.Build();
+            Revert.DrawPopup(); // block right-click "Revert to Game"
+            focused |= _rootMotion.Build();
+            focused |= _viewerTools.Build();
+            focused |= _animChecks.Build();
             focused |= _spLabels.Build();
             focused |= _animSlots.Build();
             focused |= _addScripts.Build();
@@ -233,7 +257,8 @@ namespace SoulsAiStudio.App
             {
                 (SasLayout.ScriptsWindow, inProject && _scripts.IsOpen), (SasLayout.EditorWindow, inProject && _editor.IsOpen),
                 (ComboPanel.WindowName, inProject && _combo.IsOpen), (LuabndToolsPanel.WindowName, inProject && _luabnd.IsOpen),
-                (EventFinderPanel.WindowName, _finder.IsOpen), (SpEffectLabelsWindow.WindowName, _spLabels.IsOpen), (AddScriptsWindow.WindowName, inProject && _addScripts.IsOpen),
+                (EventFinderPanel.WindowName, _finder.IsOpen), (TaeVanillaPanel.WindowName, _vanillaPanel.IsOpen), (RootMotionPanel.WindowName, _rootMotion.IsOpen),
+                (AnimViewerTools.WindowName, _viewerTools.IsOpen), (AnimationChecksWindow.WindowName, _animChecks.IsOpen),(SpEffectLabelsWindow.WindowName, _spLabels.IsOpen), (AddScriptsWindow.WindowName, inProject && _addScripts.IsOpen),
                 (AnimSlotsWindow.WindowName, _animSlots.IsOpen), (SpEffectLuaLink.AskWindowName, SpEffectLink.AskOpen), (SpEffectLuaLink.ResultWindowName, SpEffectLink.ResultOpen),
             });
             SasHooks.GraphHidden = !Layout.GraphVisible || Layout.WindowNestedInGraph
@@ -255,6 +280,15 @@ namespace SoulsAiStudio.App
             // Project items (New / Open / Recent / Save Script / Close) are in the File menu (BuildFileMenuItems); panel toggles
             // in Window; Follow Playhead in Action Graph. This menu keeps the AI tools only.
             if (ImGui.MenuItem("Find Events...", "Ctrl+F", false, DSAnimStudio.zzz_DocumentManager.CurrentDocument?.EditorScreen?.IsFileOpen == true)) OpenEventFinder();
+            if (ImGui.MenuItem("Changes vs Game...", "", false, DSAnimStudio.zzz_DocumentManager.CurrentDocument?.EditorScreen?.IsFileOpen == true)) _vanillaPanel.Open();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("The loaded character's TAE compared with the game's anibnd: modified, added and removed events, per animation.");
+            bool chrLoaded = DSAnimStudio.zzz_DocumentManager.CurrentDocument?.EditorScreen?.IsFileOpen == true;
+            if (ImGui.MenuItem("Root Motion...", "", false, chrLoaded)) _rootMotion.Open();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("How far the selected animation moves the character, its path in the viewport, and the Lua distances that use it.");
+            if (ImGui.MenuItem("Animation Viewer...", "", false, chrLoaded)) _viewerTools.Open();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Transition preview, onion skin, bone trail and compare skeleton.");
+            if (ImGui.MenuItem("Animation Checks...", "", false, chrLoaded)) _animChecks.Open();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Problems in the character's animations: root rising without gravity off, events past the clip end, …");
             if (ImGui.MenuItem("Find in Scripts...", "Ctrl+Shift+F", false, Session != null)) OpenFindInScripts();
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Find SpEffects, attacks, bullets, FFX, sounds… by id in every animation of the loaded character.");
             if (ImGui.MenuItem("SpEffect Labels...")) _spLabels.Open();
@@ -372,6 +406,10 @@ namespace SoulsAiStudio.App
             if (ImGui.MenuItem("Project", "", _scripts.IsOpen, Session != null)) _scripts.IsOpen = !_scripts.IsOpen;
             if (ImGui.MenuItem("Lua Editor", "", _editor.IsOpen, Session != null)) _editor.IsOpen = !_editor.IsOpen;
             if (ImGui.MenuItem("Combo Player", "", _combo.IsOpen, Session != null)) _combo.IsOpen = !_combo.IsOpen;
+            if (ImGui.MenuItem("Changes vs Game", "", _vanillaPanel.IsOpen)) { if (_vanillaPanel.IsOpen) _vanillaPanel.IsOpen = false; else _vanillaPanel.Open(); }
+            if (ImGui.MenuItem("Root Motion", "", _rootMotion.IsOpen)) { if (_rootMotion.IsOpen) _rootMotion.IsOpen = false; else _rootMotion.Open(); }
+            if (ImGui.MenuItem("Animation Viewer", "", _viewerTools.IsOpen)) { if (_viewerTools.IsOpen) _viewerTools.IsOpen = false; else _viewerTools.Open(); }
+            if (ImGui.MenuItem("Animation Checks", "", _animChecks.IsOpen)) { if (_animChecks.IsOpen) _animChecks.IsOpen = false; else _animChecks.Open(); }
             ImGui.Separator();
             Workspaces.MenuItems();
             if (ImGui.MenuItem("Reset All Panels to Default")) ResetAllPanels();
@@ -386,6 +424,15 @@ namespace SoulsAiStudio.App
         }
 
         private int _resetPanelsInFrames;
+
+        /// <summary>DSAS primitive pass (DBG.DrawPrimitives): root path, markers and Lua distance rings of the Root Motion window.</summary>
+        public void DrawRootMotionOverlay() => _rootMotion.DrawOverlay();
+
+        /// <summary>DSAS primitive pass: onion skin, bone trail and compare skeleton of the Animation Viewer window.</summary>
+        public void DrawViewerOverlays() => _viewerTools.DrawOverlays();
+
+        /// <summary>After an anibnd was written by the safe save: run the animation checks (notification only, never blocks).</summary>
+        public void AfterAnibndSaved(string path) => _animChecks.AfterAnibndSaved(path);
 
         /// <summary>Ctrl+F in the graph / Edit > Find: the Find Events window. False when no character is loaded (DSAS then does nothing).</summary>
         public bool OpenEventFinder()

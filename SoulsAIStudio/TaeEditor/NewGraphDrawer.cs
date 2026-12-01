@@ -514,6 +514,7 @@ namespace DSAnimStudio.TaeEditor
                         ImGuiDebugDrawer.DrawRect(actTopLeft + new Vector2(line_thickness - 1, 0), 
                             (actBottomRight - actTopLeft) + new Vector2(2 - line_thickness, 1), 
                             color_line, thickness: line_thickness);
+                        SoulsAiStudio.App.SasHooks.DrawVanillaMark(act, actTopLeft, actBottomRight); // [SAS] differs from the game's anibnd (Smithbox-style vanilla compare)
 
 
                         Vector2 mousePos = Graph.MainScreen.Input.MousePosition - gd.Viewport.Bounds.TopLeftCorner();
