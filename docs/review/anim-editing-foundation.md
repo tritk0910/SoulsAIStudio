@@ -116,6 +116,30 @@ the file's own types in the format handlers.
 wrong (vanilla c5060/c5400: only that frame differs; DSAS jumps metres from the frame before, ours moves on smoothly). A
 one-frame pop at the end of long clips in the viewport; our reader is right there.
 
+## Clip Tools window (Trim / Speed / Reverse / Mirror)
+
+Souls AI menu → "Clip Tools…" (`SoulsAIStudio/SoulsAiStudio/ClipToolsPanel.cs`, after Smithbox's clip view). Works on the
+HKX the selected entry plays (its own, or the Override-HKX / ImportOtherAnim source: then every entry playing it changes).
+
+- **Trim** first..last frame (Playhead buttons), **Speed** as a speed or a frame count (warns when a bone would turn more
+  than 180° per frame), **Reverse**, **Mirror** (L_/R_ bone pairs; disabled for additive clips; lists bones whose pair
+  has no track).
+- **TAE events follow** (`Core/Tae/TaeRetime.cs`, Smithbox's rules): Trim/Speed map every event, rounded to frames;
+  events wholly outside the new clip are removed, one partly before 0 starts at 0, an open end stays open. Reverse
+  flips event times only when "flip event times too" is on (off by default: Blend / cancel windows at the start stay
+  there). Mirror leaves events alone (attack dummy polys are not swapped). Optionally the other entries that play the same
+  HKX. The window shows how many events move / are removed before applying.
+- **One undo step**: the HKX replace and the event retime run in one DSAS global action (`AnimSlotsBridge.ApplyReplace`
+  with `taeEdit`; DSAS's project snapshot restores the TAE on undo, our undo delegate the HKX bytes). It is a [Global]
+  action: plain Ctrl+Z (per-animation undo) does not undo it; Ctrl+Shift+Z does (DSAS warns it restores the whole file).
+  The window's "Undo last clip edit" undoes exactly that edit, and is refused (with the reason) when a later global action
+  or any per-animation edit would be lost (`AnimSlotsBridge.WhyCantUndo`, as for Swap).
+
+Verified (`tests/SoulsAiStudio.Anim.Interop.Tests/ClipToolsTests.cs`, `tests/.../Tae/TaeRetimeTests.cs`): each operation on
+Owl a000_003000 (76 frames) and Isshin a100_003023 (321 frames, two blocks) writes a clip DSAS decodes to the model within
+1.35 mm / 0.12°; reverse is exactly the frames backwards; speed keeps the first and last pose; Sekiro's skeleton pairs 92
+of 120 bones and mirroring twice gives the original back (0.001 mm). Not yet clicked through in the running app.
+
 ## Not verified / limits
 
 - Not played in the game. Same file format and class set as vanilla, but no in-game test yet.

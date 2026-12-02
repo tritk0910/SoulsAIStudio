@@ -55,6 +55,7 @@ namespace SoulsAiStudio.App
         private readonly RootMotionPanel _rootMotion;
         private readonly AnimViewerTools _viewerTools;
         private readonly AnimationChecksWindow _animChecks;
+        private readonly ClipToolsPanel _clipTools;
         private readonly List<string> _errors = new();
         private Task<SasProject>? _openingProject;
         private SasInputProbe? _probe;
@@ -80,12 +81,22 @@ namespace SoulsAiStudio.App
             _rootMotion = new RootMotionPanel(this, _editor);
             _viewerTools = new AnimViewerTools(this);
             _animChecks = new AnimationChecksWindow(this);
+            _clipTools = new ClipToolsPanel(this);
             Bridge.ApplyEarlyCancels = Settings.ComboApplyEarlyCancels;
             Workspaces = new Workspaces(this, new Dictionary<string, (Func<bool>, Action<bool>)>
             {
                 ["sas:project"] = (() => _scripts.IsOpen, v => _scripts.IsOpen = v),
                 ["sas:editor"] = (() => _editor.IsOpen, v => _editor.IsOpen = v),
                 ["sas:combo"] = (() => _combo.IsOpen, v => _combo.IsOpen = v),
+                ["sas:luabnd"] = (() => _luabnd.IsOpen, v => _luabnd.IsOpen = v),
+                ["sas:finder"] = (() => _finder.IsOpen, v => _finder.IsOpen = v),
+                ["sas:vanilla"] = (() => _vanillaPanel.IsOpen, v => _vanillaPanel.IsOpen = v),
+                ["sas:rootmotion"] = (() => _rootMotion.IsOpen, v => _rootMotion.IsOpen = v),
+                ["sas:viewertools"] = (() => _viewerTools.IsOpen, v => _viewerTools.IsOpen = v),
+                ["sas:animchecks"] = (() => _animChecks.IsOpen, v => _animChecks.IsOpen = v),
+                ["sas:cliptools"] = (() => _clipTools.IsOpen, v => _clipTools.IsOpen = v),
+                ["sas:splabels"] = (() => _spLabels.IsOpen, v => _spLabels.IsOpen = v),
+                ["sas:animslots"] = (() => _animSlots.IsOpen, v => _animSlots.IsOpen = v),
             });
             SpEffectLink = new SpEffectLuaLink(this);
             Bridge.FormatSpEffect = SpEffectText;
@@ -248,6 +259,7 @@ namespace SoulsAiStudio.App
             focused |= _rootMotion.Build();
             focused |= _viewerTools.Build();
             focused |= _animChecks.Build();
+            focused |= _clipTools.Build();
             focused |= _spLabels.Build();
             focused |= _animSlots.Build();
             focused |= _addScripts.Build();
@@ -258,7 +270,7 @@ namespace SoulsAiStudio.App
                 (SasLayout.ScriptsWindow, inProject && _scripts.IsOpen), (SasLayout.EditorWindow, inProject && _editor.IsOpen),
                 (ComboPanel.WindowName, inProject && _combo.IsOpen), (LuabndToolsPanel.WindowName, inProject && _luabnd.IsOpen),
                 (EventFinderPanel.WindowName, _finder.IsOpen), (TaeVanillaPanel.WindowName, _vanillaPanel.IsOpen), (RootMotionPanel.WindowName, _rootMotion.IsOpen),
-                (AnimViewerTools.WindowName, _viewerTools.IsOpen), (AnimationChecksWindow.WindowName, _animChecks.IsOpen),(SpEffectLabelsWindow.WindowName, _spLabels.IsOpen), (AddScriptsWindow.WindowName, inProject && _addScripts.IsOpen),
+                (AnimViewerTools.WindowName, _viewerTools.IsOpen), (AnimationChecksWindow.WindowName, _animChecks.IsOpen), (ClipToolsPanel.WindowName, _clipTools.IsOpen), (SpEffectLabelsWindow.WindowName, _spLabels.IsOpen), (AddScriptsWindow.WindowName, inProject && _addScripts.IsOpen),
                 (AnimSlotsWindow.WindowName, _animSlots.IsOpen), (SpEffectLuaLink.AskWindowName, SpEffectLink.AskOpen), (SpEffectLuaLink.ResultWindowName, SpEffectLink.ResultOpen),
             });
             SasHooks.GraphHidden = !Layout.GraphVisible || Layout.WindowNestedInGraph
@@ -288,6 +300,8 @@ namespace SoulsAiStudio.App
             if (ImGui.MenuItem("Animation Viewer...", "", false, chrLoaded)) _viewerTools.Open();
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Transition preview, onion skin, bone trail and compare skeleton.");
             if (ImGui.MenuItem("Animation Checks...", "", false, chrLoaded)) _animChecks.Open();
+            if (ImGui.MenuItem("Clip Tools (Trim / Speed / Reverse / Mirror)...", "", false, chrLoaded)) _clipTools.Open();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Edit the selected animation's HKX: trim, speed, reverse, mirror. TAE events follow; one Ctrl+Z each.");
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Problems in the character's animations: root rising without gravity off, events past the clip end, …");
             if (ImGui.MenuItem("Find in Scripts...", "Ctrl+Shift+F", false, Session != null)) OpenFindInScripts();
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Find SpEffects, attacks, bullets, FFX, sounds… by id in every animation of the loaded character.");
@@ -410,6 +424,7 @@ namespace SoulsAiStudio.App
             if (ImGui.MenuItem("Root Motion", "", _rootMotion.IsOpen)) { if (_rootMotion.IsOpen) _rootMotion.IsOpen = false; else _rootMotion.Open(); }
             if (ImGui.MenuItem("Animation Viewer", "", _viewerTools.IsOpen)) { if (_viewerTools.IsOpen) _viewerTools.IsOpen = false; else _viewerTools.Open(); }
             if (ImGui.MenuItem("Animation Checks", "", _animChecks.IsOpen)) { if (_animChecks.IsOpen) _animChecks.IsOpen = false; else _animChecks.Open(); }
+            if (ImGui.MenuItem("Clip Tools", "", _clipTools.IsOpen)) { if (_clipTools.IsOpen) _clipTools.IsOpen = false; else _clipTools.Open(); }
             ImGui.Separator();
             Workspaces.MenuItems();
             if (ImGui.MenuItem("Reset All Panels to Default")) ResetAllPanels();

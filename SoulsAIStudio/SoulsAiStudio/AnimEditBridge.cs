@@ -66,14 +66,21 @@ namespace SoulsAiStudio.App
         /// one undoable step. Not saved to disk until Ctrl+S. Throws when the file can't be edited.
         /// </summary>
         public static HavokClipWriteResult ApplyClip(SasApp app, int hkxAnimId, EditableClip clip,
-            HavokClipFormat format = HavokClipFormat.Auto, SplineEncodeSettings? settings = null)
+            HavokClipFormat format = HavokClipFormat.Auto, SplineEncodeSettings? settings = null,
+            string? description = null, Action<DSAProj>? taeEdit = null, int? selectAfter = null)
+            => ApplyClip(app, hkxAnimId, clip, out _, format, settings, description, taeEdit, selectAfter);
+
+        /// <summary>As above; <paramref name="undo"/> undoes exactly this edit (<see cref="AnimSlotsBridge.WhyCantUndo"/>).</summary>
+        public static HavokClipWriteResult ApplyClip(SasApp app, int hkxAnimId, EditableClip clip, out AnimSlotsBridge.SwapHandle undo,
+            HavokClipFormat format = HavokClipFormat.Auto, SplineEncodeSettings? settings = null,
+            string? description = null, Action<DSAProj>? taeEdit = null, int? selectAfter = null)
         {
             if (WhyUnavailable(app) is { } why) throw new InvalidOperationException(why);
             var src = Source() ?? throw new InvalidOperationException("The loaded anibnd has no skeleton.hkx.");
             byte[] baseHkx = AnimSlotsBridge.CurrentHkx(hkxAnimId)
                              ?? throw new InvalidOperationException($"{AnimSlots.IdName(hkxAnimId)} has no HKX file of its own in this anibnd.");
             byte[] written = src.WriteClip(clip, baseHkx, out var result, format, settings);
-            AnimSlotsBridge.ApplyReplace(hkxAnimId, written);
+            undo = AnimSlotsBridge.ApplyReplace(hkxAnimId, written, description, taeEdit, selectAfter);
             return result;
         }
     }

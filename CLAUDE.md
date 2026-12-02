@@ -12,7 +12,7 @@ Viewport và dữ liệu param chỉ là *công cụ hỗ trợ* để người 
 attack nào, hitbox ở đâu, SpEffect gì, combo nối ra sao, chỗ nào combo bị interrupt.
 
 ### Không làm (non-goals)
-- Không chỉnh sửa animation keyframe/HKX. Chỉ sửa TAE **có giới hạn** (xem mục 5, "P1.5 — TAE editor giới hạn"); những thứ ngoài giới hạn đó thì dùng DSAS.
+- ~~Không chỉnh sửa animation keyframe/HKX.~~ **Đã đổi (2026-11-30)**: app làm cả animation lẫn Lua — port Animation Editor của Smithbox 3.0 (xem `docs/review/anim-editing-foundation.md`: đọc/ghi HKX hk2016, Clip Tools Trim/Speed/Reverse/Mirror có retime TAE). App dùng cho nhiều game, không chỉ Sekiro (Sekiro là game người dùng test).
 - Không tạo event TAE mới từ đầu, không đổi event type, không sửa value tùy ý của mọi event.
 - Không chỉnh sửa model/texture/map.
 - Không làm param editor đầy đủ (chỉ đọc + sửa nhanh các field liên quan AI). Param editor đầy đủ thì dùng Smithbox/DSMapStudio.

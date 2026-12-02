@@ -175,7 +175,7 @@ namespace SoulsAiStudio.App
             foreach (var man in h.Tae.UndoManDictionary.Values.ToList())
                 if (!ReferenceEquals(Top(man), h.AnimTops.GetValueOrDefault(man))) edited++;
             if (edited > 0)
-                return $"{edited} animation{(edited == 1 ? " was" : "s were")} edited after the swap; undoing it restores the whole file and would lose " +
+                return $"{edited} animation{(edited == 1 ? " was" : "s were")} edited after it; undoing it restores the whole file and would lose " +
                        "those edits. Undo them first (Ctrl+Z), or use Edit > Undo [Global] Action (Ctrl+Shift+Z) to accept losing them.";
             return null;
         }
@@ -237,19 +237,25 @@ namespace SoulsAiStudio.App
 
         /// <summary>
         /// Replaces the HKX of <paramref name="id"/> with <paramref name="bytes"/> (one DSAS global undo step; saved into the
-        /// anibnd with Ctrl+S, which backs the anibnd up first). The TAE entry and its events are left alone.
+        /// anibnd with Ctrl+S, which backs the anibnd up first). The TAE is left alone unless <paramref name="taeEdit"/> is
+        /// given: it runs in the same step (DSAS's project snapshot puts the TAE back on undo), so a clip edit and the event
+        /// retime that goes with it are one Ctrl+Z. <paramref name="selectAfter"/>: the entry to show afterwards (default
+        /// <paramref name="id"/>).
         /// </summary>
-        public static void ApplyReplace(int id, byte[] bytes)
+        public static SwapHandle ApplyReplace(int id, byte[] bytes, string? description = null, Action<DSAProj>? taeEdit = null, int? selectAfter = null)
         {
             var tae = Tae ?? throw new InvalidOperationException("No character loaded.");
             var binder = Binder(tae) ?? throw new InvalidOperationException("Can't access the anibnd's files.");
             var file = binder.Files.FirstOrDefault(f => f.ID == AnimSlots.HkxBinderId(id))
                        ?? throw new InvalidOperationException($"{AnimSlots.IdName(id)} has no HKX file of its own in this anibnd.");
             byte[] old = file.Bytes;
+            TaeUndoableAction? action = null;
             tae.GlobalUndoMan.NewAction(
-                doAction: () => { SetHkx(tae, id, bytes); AfterChange(tae, id); },
-                undoAction: () => SetHkx(tae, id, old),
-                actionDescription: $"Replace HKX of {AnimSlots.IdName(id)}");
+                doAction: () => { SetHkx(tae, id, bytes); taeEdit?.Invoke(tae.Proj); AfterChange(tae, selectAfter ?? id); ReselectLater(tae, selectAfter ?? id); },
+                undoAction: () => { SetHkx(tae, id, old); ReselectLater(tae, selectAfter ?? id); },
+                actionDescription: description ?? $"Replace HKX of {AnimSlots.IdName(id)}",
+                registAction: a => action = a);
+            return new SwapHandle(tae, action!, AnimUndoTops(tae));
         }
 
         private static void SetHkx(TaeEditorScreen tae, int id, byte[] bytes)
@@ -362,6 +368,19 @@ namespace SoulsAiStudio.App
         }
 
         /// <summary>Refresh the anim list and select <paramref name="id"/> (which replays it from the new data).</summary>
+        /// <summary>
+        /// Undo / redo of a global action restores the project from DSAS's snapshot after our delegate ran, and the selected
+        /// entry object is replaced, so DSAS falls back to the first animation. Select <paramref name="id"/> again once it
+        /// is done (next frame, outside DSAS's Invoke + document lock).
+        /// </summary>
+        private static void ReselectLater(TaeEditorScreen tae, int id) =>
+            Main.MainThreadLazyDispatch(() =>
+            {
+                if (!ReferenceEquals(Tae, tae) || tae.Proj == null || id < 0) return;
+                if (tae.Proj.SAFE_GetFirstAnimationFromFullID(SplitAnimID.FromFullID(tae.Proj, id)) == null) return;
+                AfterChange(tae, id);
+            }, frameDelay: 1);
+
         private static void AfterChange(TaeEditorScreen tae, int id)
         {
             tae.RecreateAnimList();
