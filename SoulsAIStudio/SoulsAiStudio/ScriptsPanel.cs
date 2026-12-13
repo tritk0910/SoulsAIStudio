@@ -293,6 +293,11 @@ namespace SoulsAiStudio.App
                 ImGui.PushStyleColor(ImGuiCol.Text, Theme.GroupHeader);
                 bool open = ImGui.TreeNode($"{group.Key} ({items.Count})##grp{group.Key}");
                 ImGui.PopStyleColor();
+                if (group.Key == GoalGroup.Kengeki && ImGui.BeginPopupContextItem("##grp_kengeki_ctx"))
+                {
+                    if (ImGui.MenuItem("New Kengeki...")) _app.OpenNewKengeki();
+                    ImGui.EndPopup();
+                }
                 if (!open) continue;
                 try
                 {

@@ -84,17 +84,19 @@ namespace SoulsAiStudio.App
             bool loaded = _app.Bridge.LoadedAnibnd != null;
             if (!loaded) ImGui.TextColored(Theme.Warn, "Load the character first (Project panel → Load model & anims, or click a character).");
 
+            // Toolbar: each item goes on the same line while it fits, else wraps (narrow docked panel).
             if (ImGui.Button("▶ Play combo")) Play();
-            ImGui.SameLine();
-            if (ImGui.Button(_app.Bridge.ComboPaused ? "▶ Resume" : "|| Pause")) _app.Bridge.ToggleComboPause();
+            string pause = _app.Bridge.ComboPaused ? "▶ Resume" : "|| Pause";
+            ComboPanel.SameLineIfFits(ComboPanel.ButtonWidth(pause));
+            if (ImGui.Button(pause)) _app.Bridge.ToggleComboPause();
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Space also pauses/resumes the combo (when not typing)");
-            ImGui.SameLine();
+            ComboPanel.SameLineIfFits(ComboPanel.ButtonWidth("■ Stop"));
             if (ImGui.Button("■ Stop")) { _looping = false; _app.Bridge.StopCombo(); }
-            ImGui.SameLine();
+            ComboPanel.SameLineIfFits(ComboPanel.CheckboxWidth("Loop"));
             if (ImGui.Checkbox("Loop", ref _loop)) { _app.Settings.ComboScriptLoop = _loop; _app.Settings.Save(); if (!_loop) _looping = false; }
-            ImGui.SameLine();
+            ComboPanel.SameLineIfFits(ComboPanel.CheckboxWidth(ComboTimelineBar.EarlyCancelLabel));
             if (ComboTimelineBar.EarlyCancelToggle(_app)) _previewKey = null; // re-resolve the cuts
-            ImGui.SameLine();
+            ComboPanel.SameLineIfFits(150);
             ImGui.SetNextItemWidth(150);
             if (ImGui.BeginCombo("##sas_combo_examples", "Examples…"))
             {
@@ -106,23 +108,26 @@ namespace SoulsAiStudio.App
                 }
                 finally { ImGui.EndCombo(); }
             }
-            ImGui.SameLine();
+            ComboPanel.SameLineIfFits(ComboPanel.ButtonWidth("Hide help"));
             if (ImGui.SmallButton(_showHelp ? "Hide help" : "Help")) _showHelp = !_showHelp;
             if (_showHelp) DrawHelp();
 
             RefreshPreview();
 
+            // Script editor and cut points side by side when the panel is wide, stacked when it is narrow.
             var avail = ImGui.GetContentRegionAvail();
-            float editorW = Math.Max(220, avail.X * 0.45f);
+            bool sideBySide = avail.X >= 520;
             float topH = Math.Max(120, avail.Y * 0.55f);
-            if (ImGui.InputTextMultiline("##sas_combo_script", ref _text, 64 * 1024, new Vector2(editorW, topH), ImGuiInputTextFlags.AllowTabInput))
+            float editorW = sideBySide ? Math.Max(220, avail.X * 0.45f) : -1;
+            float editorH = sideBySide ? topH : Math.Max(90, topH * 0.5f);
+            if (ImGui.InputTextMultiline("##sas_combo_script", ref _text, 64 * 1024, new Vector2(editorW, editorH), ImGuiInputTextFlags.AllowTabInput))
             {
                 _parsed = ComboScript.Parse(_text);
                 _previewKey = null;
             }
             if (ImGui.IsItemDeactivatedAfterEdit()) Save();
-            ImGui.SameLine();
-            ImGui.BeginChild("##sas_combo_cuts", new Vector2(0, topH), true);
+            if (sideBySide) ImGui.SameLine();
+            ImGui.BeginChild("##sas_combo_cuts", new Vector2(0, sideBySide ? topH : Math.Max(90, topH * 0.5f)), true);
             try { DrawCutOptions(); }
             finally { ImGui.EndChild(); }
 
@@ -199,14 +204,15 @@ namespace SoulsAiStudio.App
                         else if (p.Missing) ImGui.TextColored(Theme.Error, "missing");
                         else ImGui.TextDisabled($"{p.StartFrame:0}–{p.EndFrame:0} / {p.TotalFrames:0}");
                         ImGui.TableNextColumn();
-                        if (p == null) ImGui.TextDisabled("(character not loaded)");
-                        else if (p.Missing) ImGui.TextColored(Theme.Error, p.CutReason);
-                        else if (p.Warn) ImGui.TextColored(Theme.Warn, p.CutReason);
+                        var disabled = ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled];
+                        if (p == null) ComboPanel.WrappedColored(disabled, "(character not loaded)");
+                        else if (p.Missing) ComboPanel.WrappedColored(Theme.Error, p.CutReason);
+                        else if (p.Warn) ComboPanel.WrappedColored(Theme.Warn, p.CutReason);
                         else
                         {
                             var reason = p.CutReason + (p.EndFrame < p.TotalFrames ? $"  (f{p.EndFrame:0}, {p.EndFrame / 30f:0.00} s)" : "");
-                            if (p.EarlyCut) ImGui.TextColored(Theme.Accent, reason); else ImGui.Text(reason);
-                            if (p.BlendIn > 0) { ImGui.SameLine(); ImGui.TextDisabled($"· blends in {p.BlendIn:0} f"); }
+                            ComboPanel.WrappedColored(p.EarlyCut ? Theme.Accent : ImGui.GetStyle().Colors[(int)ImGuiCol.Text], reason);
+                            if (p.BlendIn > 0) ComboPanel.WrappedColored(disabled, $"· blends in {p.BlendIn:0} f");
                         }
                     }
                     foreach (var d in _parsed.Diagnostics)
@@ -218,7 +224,7 @@ namespace SoulsAiStudio.App
                         ImGui.TextColored(d.IsError ? Theme.Error : Theme.Warn, d.IsError ? "error" : "note");
                         ImGui.TableNextColumn();
                         ImGui.TableNextColumn();
-                        ImGui.TextColored(d.IsError ? Theme.Error : Theme.Warn, d.Message);
+                        ComboPanel.WrappedColored(d.IsError ? Theme.Error : Theme.Warn, d.Message);
                     }
                     ImGui.EndTable();
                 }
@@ -363,16 +369,29 @@ namespace SoulsAiStudio.App
             try
             {
                 ImGui.TextWrapped("One anim per line:  <how the previous anim ends> <anim id> [start frame] [end frame]");
-                ImGui.TextColored(Theme.Accent, "EnemyComboAtk 3001");
-                ImGui.SameLine(); ImGui.TextDisabled("previous anim is cut at its \"End If AI ComboAttack Queued\" block (JumpTable 23)");
-                ImGui.TextColored(Theme.Accent, "SpEffect 5060030 3060");
-                ImGui.SameLine(); ImGui.TextDisabled("previous anim is cut where its SpEffect 5060030 event starts (Goal.Interrupt)");
-                ImGui.TextColored(Theme.Accent, "SpEffect 5358@30 3049");
-                ImGui.SameLine(); ImGui.TextDisabled("same, but cut at frame 30 inside that SpEffect's active window (e.g. when a distance check passes)");
-                ImGui.TextColored(Theme.Accent, "NoCancel 3016");
-                ImGui.SameLine(); ImGui.TextDisabled("previous anim plays to its end");
-                ImGui.TextColored(Theme.Accent, "EnemyAtk / PlayerRH / … / JumpTable 86");
-                ImGui.SameLine(); ImGui.TextDisabled("other JumpTable flags (DSAS 4.9.9 names)");
+                // Keyword | what it does: the description wraps inside its column.
+                if (ImGui.BeginTable("##sas_combo_help_t", 2, ImGuiTableFlags.SizingStretchProp))
+                {
+                    ImGui.TableSetupColumn("kw", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("SpEffect 5060030 3060").X + 8);
+                    ImGui.TableSetupColumn("what", ImGuiTableColumnFlags.WidthStretch);
+                    var dim = ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled];
+                    foreach (var (kw, what) in new[]
+                    {
+                        ("EnemyComboAtk 3001", "previous anim is cut at its \"End If AI ComboAttack Queued\" block (JumpTable 23)"),
+                        ("SpEffect 5060030 3060", "previous anim is cut where its SpEffect 5060030 event starts (Goal.Interrupt)"),
+                        ("SpEffect 5358@30 3049", "same, but cut at frame 30 inside that SpEffect's active window (e.g. when a distance check passes)"),
+                        ("NoCancel 3016", "previous anim plays to its end"),
+                        ("EnemyAtk / PlayerRH / … / JumpTable 86", "other JumpTable flags (DSAS 4.9.9 names)"),
+                    })
+                    {
+                        ImGui.TableNextRow();
+                        ImGui.TableNextColumn();
+                        ComboPanel.WrappedColored(Theme.Accent, kw);
+                        ImGui.TableNextColumn();
+                        ComboPanel.WrappedColored(dim, what);
+                    }
+                    ImGui.EndTable();
+                }
                 ImGui.TextWrapped("The keyword on the FIRST line is only used with Loop (the last anim is cut that way before restarting). " +
                                   "Comments: #, -- or //. Anim ids: 3002 or a000_003002. Click a row below to see an anim's cut points.");
             }

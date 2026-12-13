@@ -208,7 +208,7 @@ namespace SoulsAiStudio.App
         private void BuildContents()
         {
             DrawStartFrom();
-            if (_goal == null && _start == null) { ImGui.TextDisabled("Put the cursor inside a goal (e.g. Goal.Act50 or Goal.Kengeki03),\nor pick a SpEffect interrupt in \"Start from\"."); return; }
+            if (_goal == null && _start == null) { WrappedColored(ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled], "Put the cursor inside a goal (e.g. Goal.Act50 or Goal.Kengeki03), or pick a SpEffect interrupt in \"Start from\"."); return; }
 
             if (_start != null)
             {
@@ -224,7 +224,7 @@ namespace SoulsAiStudio.App
                 ImGui.SameLine();
                 ImGui.TextDisabled($"line {_goal.Line + 1}");
             }
-            ImGui.SameLine();
+            SameLineIfFits(CheckboxWidth("Follow cursor"));
             ImGui.Checkbox("Follow cursor", ref _follow);
             if (_follow) _backTo = null;
             if (ImGui.IsItemHovered())
@@ -585,7 +585,18 @@ namespace SoulsAiStudio.App
         private static float Ind(int depth) => 2 + Math.Min(depth * 12f, Math.Max(24f, ImGui.GetWindowWidth() / 3f));
 
         /// <summary>Width of a button (or small button) with this label.</summary>
-        private static float ButtonWidth(string label) => ImGui.CalcTextSize(label).X + ImGui.GetStyle().FramePadding.X * 2;
+        internal static float ButtonWidth(string label) => ImGui.CalcTextSize(label).X + ImGui.GetStyle().FramePadding.X * 2;
+
+        /// <summary>Width of a checkbox with this label (box + inner spacing + text).</summary>
+        internal static float CheckboxWidth(string label) => ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize(label).X;
+
+        /// <summary>Colored text that wraps at the window / table column edge (ImGui.TextColored never wraps).</summary>
+        internal static void WrappedColored(System.Numerics.Vector4 color, string text)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, color);
+            ImGui.TextWrapped(text.Replace("%", "%%"));
+            ImGui.PopStyleColor();
+        }
 
         /// <summary>SameLine() when an item of <paramref name="width"/> still fits on the current line, else wrap to a new line.</summary>
         internal static void SameLineIfFits(float width)

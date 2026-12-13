@@ -29,10 +29,12 @@ namespace SoulsAiStudio.App
         private static readonly uint TextColor = ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.95f));
 
         /// <summary>The "Early cancel windows" checkbox. True when it changed (callers re-plan).</summary>
+        public const string EarlyCancelLabel = "Early cancels (event 300)";
+
         public static bool EarlyCancelToggle(SasApp app)
         {
             bool v = app.Settings.ComboApplyEarlyCancels;
-            if (!ImGui.Checkbox("Early cancels (event 300)", ref v)) { Tip(); return false; }
+            if (!ImGui.Checkbox(EarlyCancelLabel, ref v)) { Tip(); return false; }
             app.Settings.ComboApplyEarlyCancels = v;
             app.Bridge.ApplyEarlyCancels = v;
             app.Settings.Save();

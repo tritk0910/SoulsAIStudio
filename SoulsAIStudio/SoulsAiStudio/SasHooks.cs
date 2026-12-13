@@ -30,6 +30,28 @@ namespace SoulsAiStudio.App
         /// <summary>Window title (replaces "DS ANIM STUDIO x"); keeps the DSAS base version for credit/bug reports.</summary>
         public static string AppTitle(string dsasVersion) => $"{AppName} {AppVersion}";
 
+        /// <summary>
+        /// DSAS <c>ReadInternalSimField</c>: false when the event's parameter data ends before the field. Mods built with
+        /// other tools can hold shorter events than the game (lmtsr c5400: 482 SpawnOneShotFFX (type 96) with 16 bytes, the
+        /// game's are 32, and DSAS reads StateInfo at 0x10). DSAS then reads the field as absent (null, like a field this
+        /// game doesn't have) instead of throwing and showing an error every frame.
+        /// </summary>
+        public static bool SimFieldFits(byte[]? paramBytes, SoulsAssetPipeline.Animation.TAE.Template.ParamTypes type, int offset)
+        {
+            int size = type switch
+            {
+                SoulsAssetPipeline.Animation.TAE.Template.ParamTypes.b or SoulsAssetPipeline.Animation.TAE.Template.ParamTypes.u8
+                    or SoulsAssetPipeline.Animation.TAE.Template.ParamTypes.x8 or SoulsAssetPipeline.Animation.TAE.Template.ParamTypes.s8 => 1,
+                SoulsAssetPipeline.Animation.TAE.Template.ParamTypes.u16 or SoulsAssetPipeline.Animation.TAE.Template.ParamTypes.x16
+                    or SoulsAssetPipeline.Animation.TAE.Template.ParamTypes.s16 => 2,
+                SoulsAssetPipeline.Animation.TAE.Template.ParamTypes.u64 or SoulsAssetPipeline.Animation.TAE.Template.ParamTypes.x64
+                    or SoulsAssetPipeline.Animation.TAE.Template.ParamTypes.s64 or SoulsAssetPipeline.Animation.TAE.Template.ParamTypes.f64
+                    or SoulsAssetPipeline.Animation.TAE.Template.ParamTypes.f32grad => 8,
+                _ => 4,
+            };
+            return offset >= 0 && offset + size <= (paramBytes?.Length ?? 0);
+        }
+
         /// <summary>DSAS Animations panel, next to a category's "Properties..." / "Duplicate...": our Swap / Add buttons.</summary>
         public static void AnimCategoryButtons()
         {
@@ -816,6 +838,52 @@ namespace SoulsAiStudio.App
                 Microsoft.Xna.Framework.Color.Black * 0.35f);
         }
 
+        /// <summary>DSAS graph drawer, before the row stripes: fills the graph with the user's background color (Action Graph → Background).</summary>
+        public static void GraphBackground(float width, float height)
+        {
+            if (App.Settings.GraphBackground is not { Length: >= 3 } c) return;
+            DSAnimStudio.ImGuiDebugDrawer.DrawRect(Microsoft.Xna.Framework.Vector2.Zero, new Microsoft.Xna.Framework.Vector2(width, height),
+                new Microsoft.Xna.Framework.Color(c[0], c[1], c[2], 1f));
+        }
+
+        /// <summary>DSAS graph drawer: opacity of the black stripe on every other row (DSAS: 0.3).</summary>
+        public static float GraphRowStripe => App.Settings.GraphRowStripe;
+
+        private static readonly (string Name, float[]? Rgb)[] GraphBackgroundPresets =
+        {
+            ("Default (DSAS 5)", null),
+            ("Grey (DSAS 4.5)", new[] { 120 / 255f, 120 / 255f, 120 / 255f }),
+            ("Dark", new[] { 38 / 255f, 38 / 255f, 42 / 255f }),
+            ("Light", new[] { 175 / 255f, 175 / 255f, 175 / 255f }),
+        };
+
+        private static void GraphBackgroundMenu()
+        {
+            if (!ImGui.BeginMenu("Background")) return;
+            try
+            {
+                var s = App.Settings;
+                foreach (var (name, rgb) in GraphBackgroundPresets)
+                {
+                    bool on = rgb == null ? s.GraphBackground == null : s.GraphBackground is { } cur && cur.Take(3).SequenceEqual(rgb);
+                    if (ImGui.MenuItem(name, "", on)) { s.GraphBackground = rgb?.ToArray(); s.Save(); }
+                }
+                ImGui.Separator();
+                var col = s.GraphBackground is { Length: >= 3 } g ? new Vector3(g[0], g[1], g[2]) : new Vector3(0.3f, 0.3f, 0.3f);
+                if (ImGui.ColorEdit3("Custom##sas_graph_bg", ref col, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.PickerHueWheel))
+                    s.GraphBackground = new[] { col.X, col.Y, col.Z };
+                if (ImGui.IsItemDeactivatedAfterEdit()) s.Save();
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Pick any color for the graph background.");
+                float stripe = s.GraphRowStripe;
+                ImGui.SetNextItemWidth(160);
+                if (ImGui.SliderFloat("Row stripes", ref stripe, 0f, 0.6f, "%.2f")) s.GraphRowStripe = stripe;
+                if (ImGui.IsItemDeactivatedAfterEdit()) s.Save();
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("How dark every other row is (DSAS: 0.30). Right-click: reset.");
+                if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) { s.GraphRowStripe = 0.3f; s.Save(); }
+            }
+            finally { ImGui.EndMenu(); }
+        }
+
         private static Microsoft.Xna.Framework.Color Dim(Microsoft.Xna.Framework.Color c, float k) =>
             new((byte)(c.R * k), (byte)(c.G * k), (byte)(c.B * k), c.A);
 
@@ -836,6 +904,7 @@ namespace SoulsAiStudio.App
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("Strip on the left of blocks that differ from the game's anibnd: orange = modified, green = added.\n" +
                                  "Souls AI → Changes vs Game lists what changed, and the removed events.");
+            GraphBackgroundMenu();
             float h = GraphRowHeight;
             ImGui.SetNextItemWidth(160);
             if (ImGui.SliderFloat("Row Height (Ctrl+Shift+Wheel)", ref h, GraphRowHeightMin, GraphRowHeightMax, "%.0f px"))

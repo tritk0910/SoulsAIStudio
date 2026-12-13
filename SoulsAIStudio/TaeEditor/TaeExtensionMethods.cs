@@ -201,6 +201,7 @@ namespace DSAnimStudio.TaeEditor
                             fieldOffset = tOverride.OverrideValOffset ?? fieldOffset;
                         }
 
+                        if (!SoulsAiStudio.App.SasHooks.SimFieldFits(act.ParameterBytes, fieldType, fieldOffset)) return null; // [SAS] mod events shorter than the game's (lmtsr type 96) read the field as absent instead of throwing
                         return act.ReadField(fieldType, fieldOffset);
                     }
                 }

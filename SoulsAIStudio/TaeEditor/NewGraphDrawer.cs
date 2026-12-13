@@ -259,6 +259,7 @@ namespace DSAnimStudio.TaeEditor
                 {
                     var dragActions = Graph.InputMan.GetCurrentDragActions();
                     
+                    SoulsAiStudio.App.SasHooks.GraphBackground(gd.Viewport.Width / Main.DPI, gd.Viewport.Height / Main.DPI); // [SAS] user-chosen graph background (Action Graph → Background)
                     // Action tracks alternating colors
                     for (int i = 0; i < actionTracksCopy.Count; i++)
                     {
@@ -275,7 +276,7 @@ namespace DSAnimStudio.TaeEditor
                         
                         if (i % 2 == 0)
                         {
-                            ImGuiDebugDrawer.DrawRect(new Vector2(0, i * Layout.RowHeight) + new Vector2(0, -Graph.ScrollViewer.RoundedScroll.Y), new Vector2(gd.Viewport.Width / Main.DPI, Layout.RowHeight), Color.Black * 0.3f);
+                            ImGuiDebugDrawer.DrawRect(new Vector2(0, i * Layout.RowHeight) + new Vector2(0, -Graph.ScrollViewer.RoundedScroll.Y), new Vector2(gd.Viewport.Width / Main.DPI, Layout.RowHeight), Color.Black * SoulsAiStudio.App.SasHooks.GraphRowStripe); // [SAS] stripe opacity setting (DSAS: 0.3)
 
                         }
                     }
@@ -643,6 +644,7 @@ namespace DSAnimStudio.TaeEditor
                 {
                     //ImGuiDebugDrawer.DrawText("TRACK NAMES\nTEST 1\nTEST 2", Vector2.Zero, Color.Lime, Color.Black);
 
+                    SoulsAiStudio.App.SasHooks.GraphBackground(gd.Viewport.Width / Main.DPI, gd.Viewport.Height / Main.DPI); // [SAS] same background behind the track names
                     // Event groups alternating colors
                     for (int i = 0; i < actionTracksCopy.Count; i++)
                     {
@@ -659,7 +661,7 @@ namespace DSAnimStudio.TaeEditor
                         
                         if (i % 2 == 0)
                         {
-                            ImGuiDebugDrawer.DrawRect(new Vector2(0, i * Layout.RowHeight) + new Vector2(0, -Graph.ScrollViewer.RoundedScroll.Y), new Vector2(gd.Viewport.Width / Main.DPI, Layout.RowHeight), Color.Black * 0.3f);
+                            ImGuiDebugDrawer.DrawRect(new Vector2(0, i * Layout.RowHeight) + new Vector2(0, -Graph.ScrollViewer.RoundedScroll.Y), new Vector2(gd.Viewport.Width / Main.DPI, Layout.RowHeight), Color.Black * SoulsAiStudio.App.SasHooks.GraphRowStripe); // [SAS] stripe opacity setting (DSAS: 0.3)
 
                         }
                     }

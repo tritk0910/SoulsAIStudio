@@ -95,7 +95,7 @@ public static class GoalOutline
     }
 
     /// <summary>True when this <c>do</c> belongs to a preceding <c>while</c>/<c>for</c> on the same statement.</summary>
-    private static bool IsLoopDo(string src, List<LuaToken> t, int doIdx)
+    internal static bool IsLoopDo(string src, List<LuaToken> t, int doIdx)
     {
         int parens = 0;
         for (int k = doIdx - 1; k >= 0; k--)

@@ -66,6 +66,10 @@ namespace SoulsAiStudio.App
         public float GraphRowHeight { get; set; } = 16f;
         /// <summary>While actions are selected in the TAE graph, the other blocks and the background are darkened.</summary>
         public bool GraphDimUnselected { get; set; } = true;
+        /// <summary>TAE graph background (RGB 0..1) behind the rows; null = DSAS 5's (whatever is behind the graph). Action Graph → Background.</summary>
+        public float[]? GraphBackground { get; set; }
+        /// <summary>TAE graph: opacity of the black stripe on every other row (DSAS: 0.3).</summary>
+        public float GraphRowStripe { get; set; } = 0.3f;
         /// <summary>TAE graph: colored strip on blocks that differ from the game's anibnd (modified / added). See <see cref="TaeVanilla"/>.</summary>
         public bool GraphMarkVanillaChanges { get; set; } = true;
         /// <summary>Combo Player: cut a step where an ActivateJumpTableEarly (TAE 300) opens its cancel window early (Smithbox rule).</summary>

@@ -56,6 +56,7 @@ namespace SoulsAiStudio.App
         private readonly AnimViewerTools _viewerTools;
         private readonly AnimationChecksWindow _animChecks;
         private readonly ClipToolsPanel _clipTools;
+        private readonly KengekiWindow _kengeki;
         private readonly List<string> _errors = new();
         private Task<SasProject>? _openingProject;
         private SasInputProbe? _probe;
@@ -82,6 +83,7 @@ namespace SoulsAiStudio.App
             _viewerTools = new AnimViewerTools(this);
             _animChecks = new AnimationChecksWindow(this);
             _clipTools = new ClipToolsPanel(this);
+            _kengeki = new KengekiWindow(this, _editor);
             Bridge.ApplyEarlyCancels = Settings.ComboApplyEarlyCancels;
             Workspaces = new Workspaces(this, new Dictionary<string, (Func<bool>, Action<bool>)>
             {
@@ -248,6 +250,7 @@ namespace SoulsAiStudio.App
                 focused |= _editor.Build();
                 focused |= _combo.Build();
                 focused |= _luabnd.Build();
+                focused |= _kengeki.Build();
                 PollFileWatch(); // external changes: reload / banners (SasApp.Watch.cs)
             }
             focused |= _findScripts.Build(); // also cancels its search when the project closes
@@ -270,7 +273,7 @@ namespace SoulsAiStudio.App
                 (SasLayout.ScriptsWindow, inProject && _scripts.IsOpen), (SasLayout.EditorWindow, inProject && _editor.IsOpen),
                 (ComboPanel.WindowName, inProject && _combo.IsOpen), (LuabndToolsPanel.WindowName, inProject && _luabnd.IsOpen),
                 (EventFinderPanel.WindowName, _finder.IsOpen), (TaeVanillaPanel.WindowName, _vanillaPanel.IsOpen), (RootMotionPanel.WindowName, _rootMotion.IsOpen),
-                (AnimViewerTools.WindowName, _viewerTools.IsOpen), (AnimationChecksWindow.WindowName, _animChecks.IsOpen), (ClipToolsPanel.WindowName, _clipTools.IsOpen), (SpEffectLabelsWindow.WindowName, _spLabels.IsOpen), (AddScriptsWindow.WindowName, inProject && _addScripts.IsOpen),
+                (AnimViewerTools.WindowName, _viewerTools.IsOpen), (AnimationChecksWindow.WindowName, _animChecks.IsOpen), (ClipToolsPanel.WindowName, _clipTools.IsOpen), (KengekiWindow.WindowName, inProject && _kengeki.IsOpen), (SpEffectLabelsWindow.WindowName, _spLabels.IsOpen), (AddScriptsWindow.WindowName, inProject && _addScripts.IsOpen),
                 (AnimSlotsWindow.WindowName, _animSlots.IsOpen), (SpEffectLuaLink.AskWindowName, SpEffectLink.AskOpen), (SpEffectLuaLink.ResultWindowName, SpEffectLink.ResultOpen),
             });
             SasHooks.GraphHidden = !Layout.GraphVisible || Layout.WindowNestedInGraph
@@ -300,9 +303,9 @@ namespace SoulsAiStudio.App
             if (ImGui.MenuItem("Animation Viewer...", "", false, chrLoaded)) _viewerTools.Open();
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Transition preview, onion skin, bone trail and compare skeleton.");
             if (ImGui.MenuItem("Animation Checks...", "", false, chrLoaded)) _animChecks.Open();
-            if (ImGui.MenuItem("Clip Tools (Trim / Speed / Reverse / Mirror)...", "", false, chrLoaded)) _clipTools.Open();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Edit the selected animation's HKX: trim, speed, reverse, mirror. TAE events follow; one Ctrl+Z each.");
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Problems in the character's animations: root rising without gravity off, events past the clip end, …");
+            if (ImGui.MenuItem("Clip Tools (Trim / Speed / Reverse / Mirror)...", "", false, chrLoaded)) _clipTools.Open();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Edit the selected animation's HKX: trim, speed, reverse, mirror. TAE events follow; Undo in the window or Ctrl+Shift+Z.");
             if (ImGui.MenuItem("Find in Scripts...", "Ctrl+Shift+F", false, Session != null)) OpenFindInScripts();
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Find SpEffects, attacks, bullets, FFX, sounds… by id in every animation of the loaded character.");
             if (ImGui.MenuItem("SpEffect Labels...")) _spLabels.Open();
@@ -310,6 +313,8 @@ namespace SoulsAiStudio.App
             if (ImGui.MenuItem("Swap / Add Animation...", "", false, Bridge.LoadedAnibnd != null)) _animSlots.Open();
             if (ImGui.MenuItem("Replace Animation HKX...", "", false, Bridge.LoadedAnibnd != null)) _animSlots.Open(replace: true);
             if (ImGui.MenuItem("Add SpEffect Handler to Lua...", "", false, Session != null)) SpEffectLink.Ask();
+            if (ImGui.MenuItem("New Kengeki...", "", false, Session != null)) OpenNewKengeki();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Add a deflect-clash reaction (Goal.KengekiNN) to the open battle script: function, REGIST_FUNC slot, weight per kengeki SpEffect, cooldown.");
             if (ImGui.MenuItem("Undo Last Animation Swap", "", false, _animSlots.WhyCantUndoLastSwap() == null)) _animSlots.UndoLastSwap(); // anibnd + Lua scripts as one step
             if (ImGui.BeginMenu("Updates"))
             {
@@ -778,6 +783,9 @@ namespace SoulsAiStudio.App
             if (Session == null) { Notify("Open a Souls AI project first: the combo player lives in its Combo window."); return; }
             _combo.OpenManual();
         }
+
+        /// <summary>Opens the New Kengeki window for the script in the Lua editor (menu, goal outline).</summary>
+        public void OpenNewKengeki() => _kengeki.Open();
 
         public void Notify(string text) => DSAnimStudio.zzz_NotificationManagerIns.PushNotification(text);
 
