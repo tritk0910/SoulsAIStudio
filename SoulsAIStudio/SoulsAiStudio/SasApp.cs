@@ -299,6 +299,7 @@ namespace SoulsAiStudio.App
 
         public void BuildMenus(ref bool anyItemFocused, ref bool isAnyMenuExpanded)
         {
+            Theme.ApplyStyle(); // the menu bar is the first thing built each frame
             // The menu bar is built before DSAS shows its "Welcome to DS Anim Studio" dialog in the same frame;
             // our start screen replaces it.
             DSAnimStudio.ImguiOSD.OSD.RequestShowWelcome = false;

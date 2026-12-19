@@ -117,6 +117,18 @@ namespace SoulsAiStudio.App
             finally { ImGui.PopStyleColor(); }
         }
 
+        /// <summary>
+        /// Text selection in every ImGui text field. ImGui's default (blue at 35%) over the dark-theme field
+        /// background is almost the field's own color, so a mouse-drag selection looked like no selection at all.
+        /// </summary>
+        public static readonly Vector4 TextSelectedBg = new(0.26f, 0.59f, 0.98f, 0.75f);
+
+        /// <summary>
+        /// Applies the app-wide style overrides; called every frame (cheap, survives a style reset). Writes through the
+        /// pointer the native library returns: the managed ImGuiStyle layout (ImGui.NET 1.87) does not match native 1.88.
+        /// </summary>
+        public static unsafe void ApplyStyle() => *ImGui.GetStyleColorVec4(ImGuiCol.TextSelectedBg) = TextSelectedBg;
+
         public static readonly Vector4 Accent = new(0.95f, 0.66f, 0.25f, 1f);
         public static readonly Vector4 Dim = new(0.55f, 0.55f, 0.55f, 1f);
         public static readonly Vector4 Ok = new(0.45f, 0.85f, 0.45f, 1f);
