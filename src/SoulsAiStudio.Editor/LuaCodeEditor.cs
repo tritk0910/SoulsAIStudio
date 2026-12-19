@@ -36,6 +36,7 @@ public sealed partial class LuaCodeEditor
     readonly LineInput _gotoField = new(9, digitsOnly: true);
     readonly LineInput _replaceField = new(256);
     readonly LineInput _renameField = new(64);
+    bool _fieldWordDrag; // a bar field was double-clicked: the drag that follows keeps the word selection
     readonly CompletionController _completion;
 
     int _highlightLine = -1;
@@ -487,7 +488,9 @@ public sealed partial class LuaCodeEditor
             if (k.IsPressed(EditorKey.A))
                 field.SelectAll();
             else if (k.IsPressed(EditorKey.C))
-                Clipboard.SetText(new string(field.Text));
+                Clipboard.SetText(new string(field.HasSelection ? field.SelectedText : field.Text));
+            else if (k.IsPressed(EditorKey.X) && field.HasSelection)
+                Clipboard.SetText(field.Cut());
             else if (k.IsPressed(EditorKey.V))
             {
                 var clip = Clipboard.GetText();
@@ -497,10 +500,11 @@ public sealed partial class LuaCodeEditor
         }
         if (k.IsPressed(EditorKey.Backspace)) field.Backspace();
         if (k.IsPressed(EditorKey.Delete)) field.Delete();
-        if (k.IsPressed(EditorKey.Left)) field.MoveLeft();
-        if (k.IsPressed(EditorKey.Right)) field.MoveRight();
-        if (k.IsPressed(EditorKey.Home)) field.Home();
-        if (k.IsPressed(EditorKey.End)) field.End();
+        bool shift = k.Shift;
+        if (k.IsPressed(EditorKey.Left)) field.MoveLeft(shift);
+        if (k.IsPressed(EditorKey.Right)) field.MoveRight(shift);
+        if (k.IsPressed(EditorKey.Home)) field.Home(shift);
+        if (k.IsPressed(EditorKey.End)) field.End(shift);
 
         // Printable chars are accepted even if Ctrl reads as held: WM_CHAR only yields printable chars for
         // keys typed without Ctrl (Ctrl+letter gives control codes), and polled modifier state can lag a frame.
@@ -1029,14 +1033,38 @@ public sealed partial class LuaCodeEditor
             textW += _metrics.Advance(text[i]);
         float scroll = MathF.Max(0, caretX - (width - 2 * pad - 2));
 
-        if (clicked)
+        // Mouse: click places the caret (Shift+click extends), double-click selects a word, dragging selects.
+        bool dragging = !clicked && ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 1f);
+        if (clicked || dragging)
         {
             float local = ImGui.GetMousePos().X - (min.X + pad) + scroll;
             float x = 0;
             int idx = 0;
             while (idx < text.Length && x + _metrics.Advance(text[idx]) * 0.5f < local)
                 x += _metrics.Advance(text[idx++]);
-            field.SetCursor(idx);
+            if (dragging)
+            {
+                if (!_fieldWordDrag)
+                    field.SetCursor(idx, extend: true);
+            }
+            else if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+            {
+                field.SelectWord(idx);
+                _fieldWordDrag = true; // a double-click held still keeps the word
+            }
+            else
+            {
+                field.SetCursor(idx, extend: KeyInput.Shift);
+                _fieldWordDrag = false;
+            }
+            _blinkStart = ImGui.GetTime();
+            text = field.Text;
+            caretX = 0;
+            for (int i = 0; i < field.Cursor; i++)
+                caretX += _metrics.Advance(text[i]);
+            textW = caretX;
+            for (int i = field.Cursor; i < text.Length; i++)
+                textW += _metrics.Advance(text[i]);
         }
 
         _sink.Begin(ImGui.GetWindowDrawList());
@@ -1050,8 +1078,17 @@ public sealed partial class LuaCodeEditor
         _sink.PushClip(min + new Vector2(pad, 0), max - new Vector2(pad, 0));
         float ty = min.Y + (h - ImGui.GetFontSize()) * 0.5f;
         float tx = min.X + pad - scroll;
-        if (field.AllSelected)
-            _sink.Rect(new Vector2(tx, ty), new Vector2(tx + textW, ty + ImGui.GetFontSize()), pal.Selection);
+        if (field.HasSelection)
+        {
+            float sx = 0, ex = 0;
+            for (int i = 0; i < field.SelectionEnd; i++)
+            {
+                float a = _metrics.Advance(text[i]);
+                if (i < field.SelectionStart) sx += a;
+                ex += a;
+            }
+            _sink.Rect(new Vector2(tx + sx, ty), new Vector2(tx + ex, ty + ImGui.GetFontSize()), pal.Selection);
+        }
         _sink.Text(new Vector2(tx, ty), pal.Tokens[0], text);
         if (active && (ImGui.GetTime() - _blinkStart) % 1.0 < 0.6)
             _sink.Rect(new Vector2(tx + caretX, ty), new Vector2(tx + caretX + 1.5f, ty + ImGui.GetFontSize()), pal.Cursor);

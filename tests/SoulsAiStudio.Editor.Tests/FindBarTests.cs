@@ -79,6 +79,52 @@ public class FindBarTests
     }
 
     [Fact]
+    public void LineInput_RangeSelection()
+    {
+        var f = new LineInput(64);
+        f.Insert("function Goal.Act01");
+        // mouse drag from 2 to 8: anchor stays, cursor follows
+        f.SetCursor(2);
+        f.SetCursor(5, extend: true);
+        f.SetCursor(8, extend: true);
+        Assert.True(f.HasSelection);
+        Assert.False(f.AllSelected);
+        Assert.Equal("nction", f.SelectedText.ToString());
+        // dragging back past the anchor selects the other way
+        f.SetCursor(0, extend: true);
+        Assert.Equal("fu", f.SelectedText.ToString());
+        // typing replaces the selection
+        f.SetCursor(9);
+        f.SetCursor(13, extend: true);
+        f.Insert('X');
+        Assert.Equal("function X.Act01", f.Text.ToString());
+        Assert.False(f.HasSelection);
+        // Shift+arrows
+        f.End();
+        f.MoveLeft(extend: true);
+        f.MoveLeft(extend: true);
+        Assert.Equal("01", f.SelectedText.ToString());
+        f.MoveLeft(); // collapses to the start of the selection
+        Assert.Equal(14, f.Cursor);
+        Assert.False(f.HasSelection);
+        f.Home(extend: true);
+        Assert.Equal("function X.Act", f.SelectedText.ToString());
+        Assert.Equal("function X.Act", f.Cut());
+        Assert.Equal("01", f.Text.ToString());
+        // double-click selects a word, also when clicked just after it
+        f.Clear();
+        f.Insert("ai:GetDist(TARGET_ENE_0)");
+        f.SelectWord(5);
+        Assert.Equal("GetDist", f.SelectedText.ToString());
+        f.SelectWord(10);
+        Assert.Equal("GetDist", f.SelectedText.ToString());
+        f.SelectWord(14);
+        Assert.Equal("TARGET_ENE_0", f.SelectedText.ToString());
+        f.Backspace();
+        Assert.Equal("ai:GetDist()", f.Text.ToString());
+    }
+
+    [Fact]
     public void LineInput_DigitsOnly_ParseInt()
     {
         var f = new LineInput(9, digitsOnly: true);

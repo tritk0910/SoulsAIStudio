@@ -3,13 +3,14 @@ namespace SoulsAiStudio.Editor.Text;
 /// <summary>
 /// Single-line text field model used by the find / go-to bars. Fed from <c>IKeyInput</c> like the text
 /// area (no native ImGui.InputText), fixed capacity, no allocation while typing.
+/// Selection is the range between an anchor and the cursor (mouse drag, Shift+arrows, double-click, Ctrl+A).
 /// </summary>
 internal sealed class LineInput
 {
     readonly char[] _chars;
     int _length;
     int _cursor;
-    bool _allSelected;
+    int _anchor;
 
     public LineInput(int capacity = 256, bool digitsOnly = false)
     {
@@ -20,8 +21,15 @@ internal sealed class LineInput
     public bool DigitsOnly { get; }
     public ReadOnlySpan<char> Text => _chars.AsSpan(0, _length);
     public int Cursor => _cursor;
-    public bool AllSelected => _allSelected && _length > 0;
     public int Capacity => _chars.Length;
+
+    public bool HasSelection => _anchor != _cursor;
+    public int SelectionStart => Math.Min(_anchor, _cursor);
+    public int SelectionEnd => Math.Max(_anchor, _cursor);
+    public ReadOnlySpan<char> SelectedText => _chars.AsSpan(SelectionStart, SelectionEnd - SelectionStart);
+
+    /// <summary>The whole (non-empty) text is selected.</summary>
+    public bool AllSelected => _length > 0 && SelectionStart == 0 && SelectionEnd == _length;
 
     /// <summary>Incremented whenever <see cref="Text"/> changes.</summary>
     public int Version { get; private set; }
@@ -30,8 +38,7 @@ internal sealed class LineInput
     {
         if (_length != 0)
             Version++;
-        _length = _cursor = 0;
-        _allSelected = false;
+        _length = _cursor = _anchor = 0;
     }
 
     /// <summary>Replaces the content (truncated to capacity / first line), cursor at end, all selected.</summary>
@@ -45,24 +52,23 @@ internal sealed class LineInput
             Version++;
         text.CopyTo(_chars);
         _length = _cursor = text.Length;
-        _allSelected = true;
+        _anchor = 0;
     }
 
     public void SelectAll()
     {
-        _allSelected = true;
+        _anchor = 0;
         _cursor = _length;
     }
 
     bool DeleteSelectionIfAny()
     {
-        if (!AllSelected)
-        {
-            _allSelected = false;
+        if (!HasSelection)
             return false;
-        }
-        _length = _cursor = 0;
-        _allSelected = false;
+        int s = SelectionStart, e = SelectionEnd;
+        Array.Copy(_chars, e, _chars, s, _length - e);
+        _length -= e - s;
+        _cursor = _anchor = s;
         Version++;
         return true;
     }
@@ -77,6 +83,7 @@ internal sealed class LineInput
             return false;
         Array.Copy(_chars, _cursor, _chars, _cursor + 1, _length - _cursor);
         _chars[_cursor++] = c;
+        _anchor = _cursor;
         _length++;
         Version++;
         return true;
@@ -98,6 +105,7 @@ internal sealed class LineInput
             return;
         Array.Copy(_chars, _cursor, _chars, _cursor - 1, _length - _cursor);
         _cursor--;
+        _anchor = _cursor;
         _length--;
         Version++;
     }
@@ -111,40 +119,57 @@ internal sealed class LineInput
         Version++;
     }
 
-    public void MoveLeft()
+    /// <summary>Removes the selection and returns it (empty when nothing is selected).</summary>
+    public string Cut()
     {
-        if (AllSelected)
-            _cursor = 0;
-        else if (_cursor > 0)
-            _cursor--;
-        _allSelected = false;
+        string s = new(SelectedText);
+        DeleteSelectionIfAny();
+        return s;
     }
 
-    public void MoveRight()
+    public void MoveLeft(bool extend = false)
     {
-        if (!AllSelected && _cursor < _length)
-            _cursor++;
-        else if (AllSelected)
-            _cursor = _length;
-        _allSelected = false;
+        if (HasSelection && !extend)
+            SetCursor(SelectionStart);
+        else
+            SetCursor(_cursor - 1, extend);
     }
 
-    public void Home()
+    public void MoveRight(bool extend = false)
     {
-        _cursor = 0;
-        _allSelected = false;
+        if (HasSelection && !extend)
+            SetCursor(SelectionEnd);
+        else
+            SetCursor(_cursor + 1, extend);
     }
 
-    public void End()
-    {
-        _cursor = _length;
-        _allSelected = false;
-    }
+    public void Home(bool extend = false) => SetCursor(0, extend);
 
-    public void SetCursor(int index)
+    public void End(bool extend = false) => SetCursor(_length, extend);
+
+    /// <summary>Moves the cursor; with <paramref name="extend"/> the anchor stays, so the range is selected.</summary>
+    public void SetCursor(int index, bool extend = false)
     {
         _cursor = Math.Clamp(index, 0, _length);
-        _allSelected = false;
+        if (!extend)
+            _anchor = _cursor;
+    }
+
+    /// <summary>Selects the word (letters, digits, '_') around <paramref name="index"/> (double-click).</summary>
+    public void SelectWord(int index)
+    {
+        index = Math.Clamp(index, 0, _length);
+        static bool W(char c) => char.IsLetterOrDigit(c) || c == '_';
+        int s = index, e = index;
+        if ((s >= _length || !W(_chars[s])) && s > 0 && W(_chars[s - 1]))
+            s = e = index - 1;
+        if (s < _length && W(_chars[s]))
+        {
+            while (s > 0 && W(_chars[s - 1])) s--;
+            while (e < _length && W(_chars[e])) e++;
+        }
+        _anchor = s;
+        _cursor = e;
     }
 
     /// <summary>Parses the digits as a positive int (0 if empty/overflow).</summary>
