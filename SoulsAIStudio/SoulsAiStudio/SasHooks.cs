@@ -846,6 +846,23 @@ namespace SoulsAiStudio.App
                 new Microsoft.Xna.Framework.Color(c[0], c[1], c[2], 1f));
         }
 
+        /// <summary>Graph block, before DSAS's tints: Clean Look colors by event kind (<see cref="GraphStyle"/>).</summary>
+        public static void TintBlock(DSAnimStudio.DSAProj.Action act, ref Microsoft.Xna.Framework.Color fill, ref Microsoft.Xna.Framework.Color line)
+        {
+            try { GraphStyle.Tint(act, ref fill, ref line); }
+            catch (Exception) { } // never break the graph over a color
+        }
+
+        /// <summary>Graph block fill and outline: corner rounding (Clean Look), 0 = DSAS's square blocks.</summary>
+        public static float BlockRounding(float width) => GraphStyle.Rounding(width);
+
+        /// <summary>Graph block text: true = drawn here (Clean Look: name bright, values dimmer), false = DSAS draws its own.</summary>
+        public static bool DrawBlockText(string text, Microsoft.Xna.Framework.Vector2 pos, Microsoft.Xna.Framework.Color color, Microsoft.Xna.Framework.Color shadow, float fontSize)
+        {
+            try { return GraphStyle.DrawText(text, pos, color, shadow, fontSize); }
+            catch (Exception) { return false; }
+        }
+
         /// <summary>DSAS graph drawer: opacity of the black stripe on every other row (DSAS: 0.3).</summary>
         public static float GraphRowStripe => App.Settings.GraphRowStripe;
 
@@ -904,6 +921,7 @@ namespace SoulsAiStudio.App
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("Strip on the left of blocks that differ from the game's anibnd: orange = modified, green = added.\n" +
                                  "Souls AI → Changes vs Game lists what changed, and the removed events.");
+            GraphStyle.MenuItem();
             GraphBackgroundMenu();
             float h = GraphRowHeight;
             ImGui.SetNextItemWidth(160);

@@ -72,6 +72,8 @@ namespace SoulsAiStudio.App
         public float GraphRowStripe { get; set; } = 0.3f;
         /// <summary>TAE graph: colored strip on blocks that differ from the game's anibnd (modified / added). See <see cref="TaeVanilla"/>.</summary>
         public bool GraphMarkVanillaChanges { get; set; } = true;
+        /// <summary>TAE graph "Clean Look": blocks colored by event kind, rounded corners, event name bright and values dimmer (<see cref="GraphStyle"/>).</summary>
+        public bool GraphCleanLook { get; set; } = true;
         /// <summary>Combo Player: cut a step where an ActivateJumpTableEarly (TAE 300) opens its cancel window early (Smithbox rule).</summary>
         public bool ComboApplyEarlyCancels { get; set; } = true;
         /// <summary>Root Motion window: draw the selected anim's root path (and its markers) in the viewport.</summary>

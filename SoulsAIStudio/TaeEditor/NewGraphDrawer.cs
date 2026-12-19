@@ -301,6 +301,7 @@ namespace DSAnimStudio.TaeEditor
                         var color_text = Main.Colors.GuiColorActionBox_Normal_Text;
                         var color_text_shadow = Main.Colors.GuiColorActionBox_Normal_TextShadow;
                         float line_thickness = 1;
+                        SoulsAiStudio.App.SasHooks.TintBlock(act, ref color_fill, ref color_line); // [SAS] Clean Look: blocks colored by event kind
 
 
                         if (act.Info.CustomColor.HasValue)
@@ -498,7 +499,7 @@ namespace DSAnimStudio.TaeEditor
 
                         //ImGuiDebugDrawer.DrawTriangle(diamondPointLeft, eventTopLeft, eventBottomLeft, eventShapeFillColor);
                         //ImGuiDebugDrawer.DrawTriangle(diamondPointRight, eventBottomRight, eventTopRight, eventShapeFillColor);
-                        ImGuiDebugDrawer.DrawRect(actTopLeft, actBottomRight - actTopLeft, color_fill);
+                        ImGuiDebugDrawer.DrawRect(actTopLeft, actBottomRight - actTopLeft, color_fill, cornerRounding: SoulsAiStudio.App.SasHooks.BlockRounding(actRect.Width)); // [SAS] rounded corners (Clean Look)
                         //ImGuiDebugDrawer.DrawLine(diamondPointLeft, eventTopLeft, Color.Black);
                         //ImGuiDebugDrawer.DrawLine(eventTopLeft, eventTopRight, Color.Black);
                         //ImGuiDebugDrawer.DrawLine(eventTopRight, diamondPointRight, Color.Black);
@@ -514,7 +515,7 @@ namespace DSAnimStudio.TaeEditor
 
                         ImGuiDebugDrawer.DrawRect(actTopLeft + new Vector2(line_thickness - 1, 0), 
                             (actBottomRight - actTopLeft) + new Vector2(2 - line_thickness, 1), 
-                            color_line, thickness: line_thickness);
+                            color_line, cornerRounding: SoulsAiStudio.App.SasHooks.BlockRounding(actRect.Width), thickness: line_thickness); // [SAS] rounded corners (Clean Look)
                         SoulsAiStudio.App.SasHooks.DrawVanillaMark(act, actTopLeft, actBottomRight); // [SAS] differs from the game's anibnd (Smithbox-style vanilla compare)
 
 
@@ -554,7 +555,8 @@ namespace DSAnimStudio.TaeEditor
                             if (act.GraphDisplayText == null || act.NeedsTextRefresh || act.TooltipDisplayText == null)
                                 act.UpdateGraphDisplayText();
                             var eventText = act.GraphDisplayText ?? "";
-                            ImGuiDebugDrawer.DrawText(eventText, new Vector2(4 * Main.DPI, -1 + (0.4f * Main.DPI)).RoundInt(), color_text, color_text_shadow, fontSize: SoulsAiStudio.App.SasHooks.GraphTextSize(15), includeCardinalShadows: true, shadowThickness: 1); // [SAS] text grows with the row height
+                            if (!SoulsAiStudio.App.SasHooks.DrawBlockText(eventText, new Vector2(4 * Main.DPI, -1 + (0.4f * Main.DPI)).RoundInt(), color_text, color_text_shadow, SoulsAiStudio.App.SasHooks.GraphTextSize(15))) // [SAS] Clean Look: name bright, values dimmer
+                                ImGuiDebugDrawer.DrawText(eventText, new Vector2(4 * Main.DPI, -1 + (0.4f * Main.DPI)).RoundInt(), color_text, color_text_shadow, fontSize: SoulsAiStudio.App.SasHooks.GraphTextSize(15), includeCardinalShadows: true, shadowThickness: 1); // [SAS] text grows with the row height
                         }
                         gd.Viewport = oldViewport2;
                         
