@@ -74,6 +74,10 @@ namespace SoulsAiStudio.App
         public bool GraphMarkVanillaChanges { get; set; } = true;
         /// <summary>TAE graph "Clean Look": blocks colored by event kind, rounded corners, event name bright and values dimmer (<see cref="GraphStyle"/>).</summary>
         public bool GraphCleanLook { get; set; } = true;
+        /// <summary>Throws window: partsbnd files (parts/) that make up the player c0000, whose chrbnd only has the skeleton.</summary>
+        public string ThrowPlayerParts { get; set; } = "fc_m_0100 hd_m_9110 bd_m_9000 am_m_9000 lg_m_9000";
+        /// <summary>Throws window: turn the other character 180° (when the pair faces the wrong way).</summary>
+        public bool ThrowTurnPartner { get; set; }
         /// <summary>Combo Player: cut a step where an ActivateJumpTableEarly (TAE 300) opens its cancel window early (Smithbox rule).</summary>
         public bool ComboApplyEarlyCancels { get; set; } = true;
         /// <summary>Root Motion window: draw the selected anim's root path (and its markers) in the viewport.</summary>

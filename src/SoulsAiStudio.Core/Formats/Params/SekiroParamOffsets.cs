@@ -36,4 +36,23 @@ public static class SekiroParamOffsets
 
     /// <summary>BulletParam row size.</summary>
     public const int BulletRowSize = 0x100;
+
+    // ThrowParam: who throws whom, the two animations and the dummy polys that hold the two characters together (ThrowRow).
+    public const int ThrowAtkChrId = 0x00;
+    public const int ThrowDefChrId = 0x04;
+    public const int ThrowDist = 0x08;
+    public const int ThrowTypeId = 0x20;
+    public const int ThrowAtkAnimId = 0x24;
+    public const int ThrowDefAnimId = 0x28;
+    public const int ThrowDmyHasChrDirType = 0x3A;
+    public const int ThrowAtkSorbDmyId = 0x3C;
+    public const int ThrowDefSorbDmyId = 0x3E;
+    public const int ThrowKind = 0x60;
+    public const int ThrowAtkSpEffect = 0x6C;
+    public const int ThrowDefSpEffect = 0x70;
+    public const int ThrowAtkAnimOffset = 0x76;
+    public const int ThrowDefAnimOffset = 0x78;
+
+    /// <summary>ThrowParam row size.</summary>
+    public const int ThrowRowSize = 0x88;
 }

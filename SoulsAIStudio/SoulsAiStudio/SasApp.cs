@@ -58,6 +58,7 @@ namespace SoulsAiStudio.App
         private readonly ClipToolsPanel _clipTools;
         private readonly KengekiWindow _kengeki;
         private readonly BehaviorWindow _behavior;
+        private readonly ThrowWindow _throws;
 
         /// <summary>The loaded character's behavior files (behbnd, event / state id lists, c0000_cmsg.hks).</summary>
         public BehaviorBridge Behavior { get; }
@@ -90,6 +91,7 @@ namespace SoulsAiStudio.App
             _kengeki = new KengekiWindow(this, _editor);
             Behavior = new BehaviorBridge(this);
             _behavior = new BehaviorWindow(this);
+            _throws = new ThrowWindow(this);
             Bridge.ApplyEarlyCancels = Settings.ComboApplyEarlyCancels;
             Workspaces = new Workspaces(this, new Dictionary<string, (Func<bool>, Action<bool>)>
             {
@@ -106,6 +108,7 @@ namespace SoulsAiStudio.App
                 ["sas:splabels"] = (() => _spLabels.IsOpen, v => _spLabels.IsOpen = v),
                 ["sas:animslots"] = (() => _animSlots.IsOpen, v => _animSlots.IsOpen = v),
                 ["sas:behavior"] = (() => _behavior.IsOpen, v => _behavior.IsOpen = v),
+                ["sas:throws"] = (() => _throws.IsOpen, v => _throws.IsOpen = v),
             });
             SpEffectLink = new SpEffectLuaLink(this);
             Bridge.FormatSpEffect = SpEffectText;
@@ -273,6 +276,7 @@ namespace SoulsAiStudio.App
             focused |= _spLabels.Build();
             focused |= _animSlots.Build();
             focused |= _behavior.Build();
+            focused |= _throws.Build();
             focused |= _addScripts.Build();
             _updates.Build(); // checks GitHub on the first frame when enabled; shows the window when there is an update
             bool inProject = Session != null;
@@ -282,7 +286,7 @@ namespace SoulsAiStudio.App
                 (ComboPanel.WindowName, inProject && _combo.IsOpen), (LuabndToolsPanel.WindowName, inProject && _luabnd.IsOpen),
                 (EventFinderPanel.WindowName, _finder.IsOpen), (TaeVanillaPanel.WindowName, _vanillaPanel.IsOpen), (RootMotionPanel.WindowName, _rootMotion.IsOpen),
                 (AnimViewerTools.WindowName, _viewerTools.IsOpen), (AnimationChecksWindow.WindowName, _animChecks.IsOpen), (ClipToolsPanel.WindowName, _clipTools.IsOpen), (KengekiWindow.WindowName, inProject && _kengeki.IsOpen), (SpEffectLabelsWindow.WindowName, _spLabels.IsOpen), (AddScriptsWindow.WindowName, inProject && _addScripts.IsOpen),
-                (AnimSlotsWindow.WindowName, _animSlots.IsOpen), (BehaviorWindow.WindowName, _behavior.IsOpen), (SpEffectLuaLink.AskWindowName, SpEffectLink.AskOpen), (SpEffectLuaLink.ResultWindowName, SpEffectLink.ResultOpen),
+                (AnimSlotsWindow.WindowName, _animSlots.IsOpen), (BehaviorWindow.WindowName, _behavior.IsOpen), (ThrowWindow.WindowName, _throws.IsOpen), (SpEffectLuaLink.AskWindowName, SpEffectLink.AskOpen), (SpEffectLuaLink.ResultWindowName, SpEffectLink.ResultOpen),
             });
             SasHooks.GraphHidden = !Layout.GraphVisible || Layout.WindowNestedInGraph
                                    || (inProject && _editor.VisibleInDockId != 0 && _editor.VisibleInDockId == Layout.GraphDockId);
@@ -324,6 +328,8 @@ namespace SoulsAiStudio.App
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("The loaded character's behavior (behbnd): add a variation, a branch or a new state for an animation,\n" +
                                  "fill in the NPC attack states, bind attack speed to a variable. SDT-HKB-Duplicator by Ionian, built in.");
+            if (ImGui.MenuItem("Throws...", "", false, Bridge.LoadedAnibnd != null)) _throws.Open();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("ThrowParam rows of the loaded character (grabs, deathblows, mikiri, every throw kind): play both sides,\nthe other character (e.g. the player c0000) held at the dummy poly the row names.");
             if (ImGui.MenuItem("Add SpEffect Handler to Lua...", "", false, Session != null)) SpEffectLink.Ask();
             if (ImGui.MenuItem("New Kengeki...", "", false, Session != null)) OpenNewKengeki();
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Add a deflect-clash reaction (Goal.KengekiNN) to the open battle script: function, REGIST_FUNC slot, weight per kengeki SpEffect, cooldown.");
@@ -443,6 +449,7 @@ namespace SoulsAiStudio.App
             if (ImGui.MenuItem("Animation Checks", "", _animChecks.IsOpen)) { if (_animChecks.IsOpen) _animChecks.IsOpen = false; else _animChecks.Open(); }
             if (ImGui.MenuItem("Clip Tools", "", _clipTools.IsOpen)) { if (_clipTools.IsOpen) _clipTools.IsOpen = false; else _clipTools.Open(); }
             if (ImGui.MenuItem("Behavior (HKB)", "", _behavior.IsOpen)) { if (_behavior.IsOpen) _behavior.IsOpen = false; else _behavior.Open(); }
+            if (ImGui.MenuItem("Throws", "", _throws.IsOpen)) { if (_throws.IsOpen) _throws.IsOpen = false; else _throws.Open(); }
             ImGui.Separator();
             Workspaces.MenuItems();
             if (ImGui.MenuItem("Reset All Panels to Default")) ResetAllPanels();

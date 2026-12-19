@@ -40,14 +40,23 @@ public sealed class SekiroAnimSource
         return new SekiroAnimSource(skeleton, comp);
     }
 
-    /// <summary>From an anibnd's files (binder IDs <see cref="SkeletonBinderId"/> and <see cref="CompendiumBinderId"/>).</summary>
+    /// <summary>
+    /// From an anibnd's files (binder IDs <see cref="SkeletonBinderId"/> and <see cref="CompendiumBinderId"/>). The
+    /// player's c0000.anibnd keeps its skeleton.hkx at another ID (4000000), so a file named skeleton.hkx is the fallback.
+    /// </summary>
     public static SekiroAnimSource FromBinder(IBinder anibnd)
     {
-        var skeleton = anibnd.Files.FirstOrDefault(f => f.ID == SkeletonBinderId)
+        var skeleton = SkeletonFile(anibnd)
                        ?? throw new InvalidDataException("The anibnd has no skeleton.hkx (binder ID 1000000).");
         var compendium = anibnd.Files.FirstOrDefault(f => f.ID == CompendiumBinderId);
         return FromFiles(skeleton.Bytes, compendium?.Bytes);
     }
+
+    /// <summary>The anibnd's skeleton.hkx: binder ID 1000000, else the file named skeleton.hkx; null when there is none.</summary>
+    public static BinderFile? SkeletonFile(IBinder anibnd) =>
+        anibnd.Files.FirstOrDefault(f => f.ID == SkeletonBinderId)
+        ?? anibnd.Files.FirstOrDefault(f => f.Name.EndsWith("\\skeleton.hkx", StringComparison.OrdinalIgnoreCase)
+                                            || f.Name.Equals("skeleton.hkx", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Binder ID of a clip: 1000000000 + full animation ID (a000_003000 → 1000003000).</summary>
     public static long ClipBinderId(long fullAnimId) => ClipBinderIdBase + fullAnimId;

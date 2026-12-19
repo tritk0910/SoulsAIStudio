@@ -6,4 +6,4 @@ Credit: the Paramdex / ?ServerName? modding community contributors.
 License: [xác minh] — no license file shipped alongside these files; check upstream before redistributing.
 
 Only the params Souls AI Studio needs are included:
-NpcParam, NpcThinkParam, BehaviorParam, AtkParam, SpEffect (SpEffectParam), BulletParam.
+NpcParam, NpcThinkParam, BehaviorParam, AtkParam, SpEffect (SpEffectParam), BulletParam, ThrowParam.
