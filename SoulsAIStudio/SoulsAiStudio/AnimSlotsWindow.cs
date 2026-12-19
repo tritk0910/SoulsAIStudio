@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using DSAnimStudio;
 using ImGuiNET;
 using SoulsAiStudio.Core.Anim;
+using SoulsAiStudio.Core.Anim.Behavior;
 using SoulsAiStudio.Core.Project;
 
 namespace SoulsAiStudio.App
@@ -52,6 +53,15 @@ namespace SoulsAiStudio.App
         private List<string> _repProblems = new();
         private string? _repInfo;
 
+        // add: the behavior (behbnd) part
+        private bool _behEnabled = true;
+        private string? _behPlanKey;
+        private Task<(NewAnimBehaviorPlan? Plan, string? Error)>? _behPlanTask;
+        private NewAnimBehaviorPlan? _behPlan;
+        private string? _behPlanError;
+        private (string Key, HkbGraph Graph)? _behGraph;
+        private Task<string>? _behApply;
+
         private AnimSlotsBridge.Snapshot? _snap;
         private DateTime _snapTime;
 
@@ -77,6 +87,12 @@ namespace SoulsAiStudio.App
 
         public bool Build()
         {
+            if (_behApply is { IsCompleted: true } done)
+            {
+                _behApply = null;
+                _app.Notify(done.IsFaulted ? "Behavior not changed: " + done.Exception!.GetBaseException().Message : done.Result);
+                _behPlanKey = null; // re-plan against the written behbnd
+            }
             if (!IsOpen) return false;
             ImGui.SetNextWindowSize(new Vector2(640, 520), ImGuiCond.FirstUseEver);
             if (_focus) { ImGui.SetNextWindowFocus(); _focus = false; _flashStart = ImGui.GetTime(); }
@@ -587,6 +603,7 @@ namespace SoulsAiStudio.App
             }
             ImGui.Spacing();
             ImGui.TextDisabled("Events: none (an empty animation). Copy events in with the graph if you need them.");
+            DrawBehaviorPart(id, taken == null);
 
             bool sourceOk = _source == 0 ? ParseId(_overrideFrom) is int src && _snap!.Entries.Any(e => e.Id == src) || ParseId(_overrideFrom) is int s2 && _snap!.HkxIds.Contains(s2)
                                          : _hkxBytes != null;
@@ -598,6 +615,70 @@ namespace SoulsAiStudio.App
             if (blocking) ImGui.TextColored(Theme.Error, "This file can't be added to this character (see above).");
             else if (_source == 1 && _hkxProblems.Count > 0)
                 ImGui.TextColored(Theme.Warn, "Warnings above: it can still be added, but check it plays correctly before saving.");
+        }
+
+        /// <summary>
+        /// "Behavior": whether the new id needs a state / clip in the character's behbnd to play, and adding it with the
+        /// animation (SDT-HKB-Duplicator's operations, planned by <see cref="NewAnimBehaviorPlan"/>).
+        /// </summary>
+        private void DrawBehaviorPart(int? id, bool idOk)
+        {
+            ImGui.Spacing();
+            ImGui.TextDisabled("Behavior (behbnd)");
+            var loc = _app.Behavior.Locate();
+            if (loc == null) { ImGui.TextDisabled($"No {_app.Behavior.ChrName}.behbnd.dcx found: the behavior isn't changed."); return; }
+            if (id is not int newId || !idOk) { ImGui.TextDisabled("Enter a free id first."); return; }
+            int? template = _source == 0 ? ParseId(_overrideFrom) : _snap!.SelectedId >= 0 ? _snap.SelectedId : null;
+
+            string behKey = $"{loc.Behbnd}@{(File.Exists(loc.Behbnd) ? File.GetLastWriteTimeUtc(loc.Behbnd).Ticks : 0)}";
+            string key = $"{newId}|{template}|{behKey}";
+            if (_behPlanKey != key && _behPlanTask == null)
+            {
+                _behPlanKey = key;
+                _behPlan = null;
+                _behPlanError = null;
+                var cached = _behGraph;
+                _behPlanTask = Task.Run(() =>
+                {
+                    try
+                    {
+                        HkbGraph graph;
+                        if (cached is { } c && c.Key == behKey) graph = c.Graph;
+                        else
+                        {
+                            graph = BehaviorBinder.Read(_app.Behavior.Read(loc).Behbnd).LoadGraph();
+                            _behGraph = (behKey, graph);
+                        }
+                        return (NewAnimBehaviorPlan.For(graph, newId, template), (string?)null);
+                    }
+                    catch (Exception ex) when (ex is BehaviorException or IOException or UnauthorizedAccessException)
+                    {
+                        return ((NewAnimBehaviorPlan?)null, ex.Message);
+                    }
+                });
+            }
+            if (_behPlanTask is { IsCompleted: true } t)
+            {
+                (_behPlan, _behPlanError) = t.IsFaulted ? (null, t.Exception!.GetBaseException().Message) : t.Result;
+                _behPlanTask = null;
+            }
+
+            ImGui.PushTextWrapPos(0);
+            if (_behPlanError != null) ImGui.TextColored(Theme.Warn, ("Can't read the behavior: " + _behPlanError).Replace("%", "%%"));
+            else if (_behPlan == null || _behPlan.AnimationName != NewAnimBehaviorPlan.AnimationNameOf(newId)) ImGui.TextDisabled("Checking the behavior...");
+            else if (!_behPlan.NeedsChange) ImGui.TextDisabled(_behPlan.Summary.Replace("%", "%%"));
+            else
+            {
+                ImGui.Checkbox($"Also register it in {Path.GetFileName(loc.BehbndTarget)}", ref _behEnabled);
+                Tip("Without a state (or a clip in a state) for this id, the game can't play it: AddSubGoal / FireEvent(\"W_...\") does nothing.\n" +
+                    "Written when you click Add, into the mod folder (backed up first). eventnameid.txt / statenameid.txt get the new names too.");
+                ImGui.TextDisabled(_behPlan.Summary.Replace("%", "%%"));
+                ImGui.SameLine();
+                if (ImGui.SmallButton("Change...")) _app.OpenBehavior(_behPlan.Request!);
+                Tip("Open the Behavior window with this filled in: pick another source clip, a branch instead, other names. Apply it there (and turn this off).");
+            }
+            ImGui.PopTextWrapPos();
+            if (_behApply != null) ImGui.TextDisabled("Writing the behavior...");
         }
 
         private void BrowseHkx()
@@ -719,6 +800,16 @@ namespace SoulsAiStudio.App
                 int? from = _source == 0 ? ParseId(_overrideFrom) : null;
                 AnimSlotsBridge.ApplyAdd(id, string.IsNullOrWhiteSpace(_label) ? AnimSlots.IdName(id) + ".hkt" : _label.Trim(), from, _source == 1 ? _hkxBytes : null);
                 _app.Notify($"Added {AnimSlots.IdName(id)}. Save with Ctrl+S.");
+                if (_behEnabled && _behPlan is { Request: { } req } plan && plan.AnimationName == NewAnimBehaviorPlan.AnimationNameOf(id) && _app.Behavior.Locate() is { } loc)
+                    _behApply = Task.Run(() =>
+                    {
+                        var inputs = _app.Behavior.Read(loc);
+                        var r = BehaviorEdit.Run(inputs, req);
+                        var lines = _app.Behavior.Write(loc, inputs, r, $"{plan.AnimationName} slot");
+                        string warn = string.Join(" ", r.Log.Concat(lines).Where(l => l.Contains("WARNING", StringComparison.Ordinal)));
+                        return $"Behavior: {plan.Summary} Written to {Path.GetFileName(loc.BehbndTarget)} now (not part of Ctrl+Z: Souls AI → Behavior (HKB) → Undo last behavior change)." +
+                               (warn.Length > 0 ? " " + warn : "");
+                    });
                 _snap = AnimSlotsBridge.Read();
                 _newId = AnimSlots.IdName(AnimSlots.NextFreeId(_snap!.Entries, _snap.HkxIds, id));
                 _labelEdited = false;

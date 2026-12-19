@@ -57,6 +57,10 @@ namespace SoulsAiStudio.App
         private readonly AnimationChecksWindow _animChecks;
         private readonly ClipToolsPanel _clipTools;
         private readonly KengekiWindow _kengeki;
+        private readonly BehaviorWindow _behavior;
+
+        /// <summary>The loaded character's behavior files (behbnd, event / state id lists, c0000_cmsg.hks).</summary>
+        public BehaviorBridge Behavior { get; }
         private readonly List<string> _errors = new();
         private Task<SasProject>? _openingProject;
         private SasInputProbe? _probe;
@@ -84,6 +88,8 @@ namespace SoulsAiStudio.App
             _animChecks = new AnimationChecksWindow(this);
             _clipTools = new ClipToolsPanel(this);
             _kengeki = new KengekiWindow(this, _editor);
+            Behavior = new BehaviorBridge(this);
+            _behavior = new BehaviorWindow(this);
             Bridge.ApplyEarlyCancels = Settings.ComboApplyEarlyCancels;
             Workspaces = new Workspaces(this, new Dictionary<string, (Func<bool>, Action<bool>)>
             {
@@ -99,6 +105,7 @@ namespace SoulsAiStudio.App
                 ["sas:cliptools"] = (() => _clipTools.IsOpen, v => _clipTools.IsOpen = v),
                 ["sas:splabels"] = (() => _spLabels.IsOpen, v => _spLabels.IsOpen = v),
                 ["sas:animslots"] = (() => _animSlots.IsOpen, v => _animSlots.IsOpen = v),
+                ["sas:behavior"] = (() => _behavior.IsOpen, v => _behavior.IsOpen = v),
             });
             SpEffectLink = new SpEffectLuaLink(this);
             Bridge.FormatSpEffect = SpEffectText;
@@ -265,6 +272,7 @@ namespace SoulsAiStudio.App
             focused |= _clipTools.Build();
             focused |= _spLabels.Build();
             focused |= _animSlots.Build();
+            focused |= _behavior.Build();
             focused |= _addScripts.Build();
             _updates.Build(); // checks GitHub on the first frame when enabled; shows the window when there is an update
             bool inProject = Session != null;
@@ -274,7 +282,7 @@ namespace SoulsAiStudio.App
                 (ComboPanel.WindowName, inProject && _combo.IsOpen), (LuabndToolsPanel.WindowName, inProject && _luabnd.IsOpen),
                 (EventFinderPanel.WindowName, _finder.IsOpen), (TaeVanillaPanel.WindowName, _vanillaPanel.IsOpen), (RootMotionPanel.WindowName, _rootMotion.IsOpen),
                 (AnimViewerTools.WindowName, _viewerTools.IsOpen), (AnimationChecksWindow.WindowName, _animChecks.IsOpen), (ClipToolsPanel.WindowName, _clipTools.IsOpen), (KengekiWindow.WindowName, inProject && _kengeki.IsOpen), (SpEffectLabelsWindow.WindowName, _spLabels.IsOpen), (AddScriptsWindow.WindowName, inProject && _addScripts.IsOpen),
-                (AnimSlotsWindow.WindowName, _animSlots.IsOpen), (SpEffectLuaLink.AskWindowName, SpEffectLink.AskOpen), (SpEffectLuaLink.ResultWindowName, SpEffectLink.ResultOpen),
+                (AnimSlotsWindow.WindowName, _animSlots.IsOpen), (BehaviorWindow.WindowName, _behavior.IsOpen), (SpEffectLuaLink.AskWindowName, SpEffectLink.AskOpen), (SpEffectLuaLink.ResultWindowName, SpEffectLink.ResultOpen),
             });
             SasHooks.GraphHidden = !Layout.GraphVisible || Layout.WindowNestedInGraph
                                    || (inProject && _editor.VisibleInDockId != 0 && _editor.VisibleInDockId == Layout.GraphDockId);
@@ -312,6 +320,10 @@ namespace SoulsAiStudio.App
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Name SpEffect ids (e.g. 200210 = Strong parry (right)); the names show in the Combo and Find Events windows.");
             if (ImGui.MenuItem("Swap / Add Animation...", "", false, Bridge.LoadedAnibnd != null)) _animSlots.Open();
             if (ImGui.MenuItem("Replace Animation HKX...", "", false, Bridge.LoadedAnibnd != null)) _animSlots.Open(replace: true);
+            if (ImGui.MenuItem("Behavior (HKB)...", "", false, Bridge.LoadedAnibnd != null)) _behavior.Open();
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("The loaded character's behavior (behbnd): add a variation, a branch or a new state for an animation,\n" +
+                                 "fill in the NPC attack states, bind attack speed to a variable. SDT-HKB-Duplicator by Ionian, built in.");
             if (ImGui.MenuItem("Add SpEffect Handler to Lua...", "", false, Session != null)) SpEffectLink.Ask();
             if (ImGui.MenuItem("New Kengeki...", "", false, Session != null)) OpenNewKengeki();
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Add a deflect-clash reaction (Goal.KengekiNN) to the open battle script: function, REGIST_FUNC slot, weight per kengeki SpEffect, cooldown.");
@@ -430,6 +442,7 @@ namespace SoulsAiStudio.App
             if (ImGui.MenuItem("Animation Viewer", "", _viewerTools.IsOpen)) { if (_viewerTools.IsOpen) _viewerTools.IsOpen = false; else _viewerTools.Open(); }
             if (ImGui.MenuItem("Animation Checks", "", _animChecks.IsOpen)) { if (_animChecks.IsOpen) _animChecks.IsOpen = false; else _animChecks.Open(); }
             if (ImGui.MenuItem("Clip Tools", "", _clipTools.IsOpen)) { if (_clipTools.IsOpen) _clipTools.IsOpen = false; else _clipTools.Open(); }
+            if (ImGui.MenuItem("Behavior (HKB)", "", _behavior.IsOpen)) { if (_behavior.IsOpen) _behavior.IsOpen = false; else _behavior.Open(); }
             ImGui.Separator();
             Workspaces.MenuItems();
             if (ImGui.MenuItem("Reset All Panels to Default")) ResetAllPanels();
@@ -485,6 +498,9 @@ namespace SoulsAiStudio.App
 
         /// <summary>Opens the Swap / Add animation window (Animations panel buttons, Souls AI menu).</summary>
         public void OpenAnimSlots(bool add) => _animSlots.Open(add);
+
+        /// <summary>Opens the Behavior window with a request filled in.</summary>
+        public void OpenBehavior(SoulsAiStudio.Core.Anim.Behavior.HkbRequest request) => _behavior.Open(request);
 
         public SoulsAiStudio.Core.Project.CharacterFiles? ResolveCharacter(ProjectScript script) =>
             Project == null ? null : new SoulsAiStudio.Core.Project.CharacterLocator(Project.GameDir, Project.ModDir).Resolve(script);

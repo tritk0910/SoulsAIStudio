@@ -376,6 +376,10 @@
     <None Update="LICENSE\BouncyCastle License.txt">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
+    <!-- [SAS] SDT-HKB-Duplicator (Ionian, MIT): ported into SoulsAiStudio.Core/Anim/Behavior. -->
+    <None Update="LICENSE\SDT-HKB-Duplicator License.txt">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
     <None Update="LICENSE\Dear ImGui License.txt">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
