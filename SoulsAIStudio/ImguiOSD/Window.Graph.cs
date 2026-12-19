@@ -51,8 +51,9 @@ namespace DSAnimStudio.ImguiOSD
                     cursorX += (170 + 8) * Main.DPI;
                 }
                 
+                SoulsAiStudio.App.SasHooks.GraphHeaderButtons(MainTaeScreen, GetRect(subtractTitleBar: false), ImGui.GetCursorPosY()); // [SAS] "Beautify TAE" button at the top right
                 ImGui.SetCursorPosX(cursorX);
-                
+
                 ImGui.Text("  " + (MainTaeScreen?.SelectedTaeAnimInfoText ?? ""));
                 //ImGui.Text(OSD.FocusedWindow?.NewImguiWindowTitle ?? "");
                 

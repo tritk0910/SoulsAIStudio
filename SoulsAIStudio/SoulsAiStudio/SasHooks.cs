@@ -332,9 +332,29 @@ namespace SoulsAiStudio.App
         }
 
         /// <summary>
-        /// TaeEditorScreen: the mouse inside the graph rect belongs to the graph (drag/select/hover blocks), i.e. the graph
-        /// is visible and none of our windows (floating over it) is under the mouse.
+        /// Graph window, on the line with the animation name: a "Beautify TAE" button at the right end. The Graph window
+        /// takes no ImGui input (DSAS draws its buttons with FakeButton), so this one is a FakeButton too.
         /// </summary>
+        public static void GraphHeaderButtons(DSAnimStudio.TaeEditor.TaeEditorScreen? tae, DSAnimStudio.RectF window, float cursorY)
+        {
+            try
+            {
+                if (GraphHidden || tae?.SelectedAnim is not { IS_DUMMY_ANIM: false } anim) return;
+                var size = new Vector2(104, 18);
+                var pos = new Vector2(window.X + window.Width - size.X - 12, window.Y + cursorY / DSAnimStudio.Main.DPI + 2);
+                if (DSAnimStudio.ImGuiDebugDrawer.FakeButton(pos, size, "Beautify TAE", 3, out bool hover, disableInput: OurWindowHovered))
+                {
+                    var plan = TaeBeautify.Make(anim);
+                    if (plan != null)
+                        tae.CurrentAnimUndoMan.NewAction(() => TaeBeautify.Apply(anim, plan, tae.Proj?.Template), null, "Beautify TAE");
+                }
+                if (hover)
+                    ImGui.SetTooltip("Put every event of the same kind on one row (the top-most row of that kind), remove the empty rows.\n" +
+                                     "Same events, same times: only the rows change. Ctrl+Z undoes it.");
+            }
+            catch (Exception ex) { App.ReportError("Beautify TAE", ex); }
+        }
+
         /// <summary>
         /// Before drawing the TAE graph: re-read its display rect from the Graph window's current size. DSAS only does this in
         /// the graph's Update, which is skipped while one of our panels has focus, so after a docking change the graph kept
@@ -372,6 +392,10 @@ namespace SoulsAiStudio.App
             _ => fallback,
         };
 
+        /// <summary>
+        /// TaeEditorScreen: the mouse inside the graph rect belongs to the graph (drag/select/hover blocks), i.e. the graph
+        /// is visible and none of our windows (floating over it) is under the mouse.
+        /// </summary>
         public static bool GraphTakesMouse =>!GraphHidden && !App.Layout.OurWindowHovered;
 
         /// <summary>Called by DSAS right after it creates the document for an open-recent request.</summary>
