@@ -182,6 +182,7 @@ namespace SoulsAiStudio.App
         private void Pick(ThrowRow r, int chr)
         {
             _row = r;
+            _anchor = null; // placed again on the new row's first frame
             _clipError = null;
             if (_partner == null) _partnerError = null; // try loading the other character again
             bool atk = r.AtkChrId == chr;
@@ -195,6 +196,7 @@ namespace SoulsAiStudio.App
             _partner?.Dispose();
             _partner = null;
             _partnerError = null;
+            _anchor = null;
         }
 
         /// <summary>Loads the other character when needed and poses it on the loaded animation's clock.</summary>
@@ -229,37 +231,48 @@ namespace SoulsAiStudio.App
 
             var mainWorld = v.Model.CurrentTransform.WorldMatrix;
             var turn = _app.Settings.ThrowTurnPartner ? XMatrix.CreateRotationY(MathF.PI) : XMatrix.Identity;
+            var mainRoot = v.Container.RootMotionTransform.GetXnaMatrixFull();
+            var start = XMatrix.Invert(mainRoot) * mainWorld; // where the loaded character stands at frame 0
 
-            // Who holds whom: the receiver at the thrower's dummy, or the thrower at the receiver's dummy.
-            int holderDmy = r.AtkSorbDmyId > 0 ? r.AtkSorbDmyId : r.DefSorbDmyId;
-            bool holderIsAtk = r.AtkSorbDmyId > 0;
-            bool mainHolds = holderDmy > 0 && holderIsAtk == atk;
-            XMatrix partnerWorld;
-            if (holderDmy > 0 && mainHolds)
+            // The other character is placed once, on the first frame (at the dummy poly the row names, or root on
+            // root); after that it only moves by its own root motion, it does not follow the dummy.
+            float mainFrameDur = _app.Bridge.CurrentAnimData() is { } ad && ad.Data.FrameDuration > 0 ? ad.Data.FrameDuration : 1f / 30f;
+            if (_anchor == null || time < mainFrameDur || _anchorOffset != _offsetFrames)
             {
-                var d = ThrowPartner.DummyLocal(v.Model, holderDmy);
-                partnerWorld = turn * (d is { } m ? Upright(m) : XMatrix.Identity) * mainWorld;
-                if (d == null) _clipError ??= $"{ThrowRow.ChrName(chr)} has no dummy poly {holderDmy}.";
-                _partner.Pose(clip, frame, partnerWorld);
+                int dmy = r.AtkSorbDmyId > 0 ? r.AtkSorbDmyId : r.DefSorbDmyId;
+                var mainDmy = dmy > 0 ? ThrowPartner.DummyLocal(v.Model, dmy) : null;
+                _anchor = Anchor(r, atk, chr, other, mainDmy, clip, frame) * mainRoot;
+                _anchorFrame = frame;
+                _anchorOffset = _offsetFrames;
             }
-            else if (holderDmy > 0)
-            {
-                // The loaded character is put at the other's dummy: place the other so that its dummy lands on our root.
-                _partner.Pose(clip, frame, XMatrix.Identity);
-                var d = _partner.DummyLocal(holderDmy);
-                if (d == null) _clipError ??= $"{ThrowRow.ChrName(other)} has no dummy poly {holderDmy}.";
-                partnerWorld = turn * XMatrix.Invert(d is { } m ? Upright(m) : XMatrix.Identity) * mainWorld;
-                _partner.Pose(clip, frame, partnerWorld);
-            }
-            else
-            {
-                // No dummy: both roots start together; the other follows its own root motion from our start point.
-                var mainRoot = v.Container.RootMotionTransform.GetXnaMatrixFull();
-                var start = XMatrix.Invert(mainRoot) * mainWorld;
-                partnerWorld = RootMotion(clip, frame) * turn * start;
-                _partner.Pose(clip, frame, partnerWorld);
-            }
+            var sinceStart = RootMotion(clip, frame) * XMatrix.Invert(RootMotion(clip, _anchorFrame));
+            _partner.Pose(clip, frame, sinceStart * turn * _anchor.Value * start);
             _partner.Visible = true;
+        }
+
+        private XMatrix? _anchor;     // the other's root at the anchor frame, relative to the loaded character's root then
+        private float _anchorFrame;   // the other's clip frame when the anchor was taken
+        private int _anchorOffset;
+
+        /// <summary>
+        /// Where the other character's root goes, relative to the loaded character's root, on the current frame:
+        /// the receiver at the thrower's dummy, the thrower placed so its dummy lands on the receiver's root, or root on root.
+        /// </summary>
+        private XMatrix Anchor(ThrowRow r, bool atk, int chr, int other, XMatrix? mainDmy, EditableClip? clip, float frame)
+        {
+            int holderDmy = r.AtkSorbDmyId > 0 ? r.AtkSorbDmyId : r.DefSorbDmyId;
+            if (holderDmy <= 0) return XMatrix.Identity;
+            bool mainHolds = (r.AtkSorbDmyId > 0) == atk;
+            if (mainHolds)
+            {
+                // the dummy is model-local (it moves with the loaded character's root)
+                if (mainDmy == null) _clipError ??= $"{ThrowRow.ChrName(chr)} has no dummy poly {holderDmy}.";
+                return mainDmy is { } m ? Upright(m) : XMatrix.Identity;
+            }
+            _partner!.Pose(clip, frame, XMatrix.Identity);
+            var pd = _partner.DummyLocal(holderDmy);
+            if (pd == null) _clipError ??= $"{ThrowRow.ChrName(other)} has no dummy poly {holderDmy}.";
+            return XMatrix.Invert(pd is { } pm ? Upright(pm) : XMatrix.Identity);
         }
 
         /// <summary>A dummy poly's position and its heading on the ground (characters stay upright).</summary>
