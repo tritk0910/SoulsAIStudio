@@ -43,7 +43,7 @@ namespace SoulsAiStudio.App
             var s = _app.Settings;
             _gameDir = Directory.Exists(s.LastGameDir) ? s.LastGameDir : SasSettings.GuessGameDir();
             _modDir = Directory.Exists(s.LastModDir) ? s.LastModDir : "";
-            _location = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "SoulsAiStudio");
+            _location = DefaultLocation(s);
             _name = "";
             _selected.Clear();
             _selectedChrs.Clear();
@@ -320,6 +320,23 @@ namespace SoulsAiStudio.App
             (_filter.Length == 0 || c.FileName.Contains(_filter, StringComparison.OrdinalIgnoreCase)
                                  || c.Luabnd.Contains(_filter, StringComparison.OrdinalIgnoreCase)));
 
+        /// <summary>
+        /// Where a new project goes by default: where the last one was created, else next to the last project opened,
+        /// else %USERPROFILE%\SoulsAiStudio (not Documents, which OneDrive often syncs).
+        /// </summary>
+        private string DefaultLocation(SasSettings s)
+        {
+            if (!string.IsNullOrWhiteSpace(s.LastNewProjectLocation) && Directory.Exists(s.LastNewProjectLocation)) return s.LastNewProjectLocation;
+            if (_app.Recent.Paths.FirstOrDefault() is { } recent && Path.GetDirectoryName(recent) is { Length: > 0 } dir)
+            {
+                // the wizard makes <Save in>\<Name>\<Name>.sasproj; a project file kept elsewhere: its own folder
+                string? location = string.Equals(Path.GetFileName(dir), Path.GetFileNameWithoutExtension(recent), StringComparison.OrdinalIgnoreCase)
+                    ? Path.GetDirectoryName(dir) : dir;
+                if (!string.IsNullOrEmpty(location) && Directory.Exists(location)) return location;
+            }
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "SoulsAiStudio");
+        }
+
         private string ProjectPath() =>
             Path.Combine(_location, SafeName(_name), SafeName(_name) + SasProject.Extension);
 
@@ -344,6 +361,8 @@ namespace SoulsAiStudio.App
                     : SasProject.Create(path, _name.Trim(), _gameDir, _modDir,
                         _selected.OrderBy(s => s.Luabnd).ThenBy(s => s.FileName).Select(s => s.ToProjectScript()));
                 _open = false;
+                _app.Settings.LastNewProjectLocation = Path.GetFullPath(_location);
+                _app.Settings.Save();
                 _app.ActivateProject(project);
             }
             catch (Exception ex) { _validation = "Could not create project: " + ex.Message; }

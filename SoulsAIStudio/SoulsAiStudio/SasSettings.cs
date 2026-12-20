@@ -15,6 +15,8 @@ namespace SoulsAiStudio.App
         public string LastGameDir { get; set; } = "";
         public string LastModDir { get; set; } = "";
         public string LastProjectFolder { get; set; } = "";
+        /// <summary>New Project wizard: the "Save in" folder of the last project created there (its default next time).</summary>
+        public string LastNewProjectLocation { get; set; } = "";
         public bool ShowStartScreenOnLaunch { get; set; } = true;
         /// <summary>Version of the default dock layout already applied (see <see cref="SasLayout"/>).</summary>
         public int LayoutVersion { get; set; }
