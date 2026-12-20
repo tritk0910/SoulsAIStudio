@@ -92,6 +92,12 @@ internal sealed class TagfileReadContext
 
     public HavokTypeRegistry Registry => ClassSet.Registry;
 
+    /// <summary>[SAS] Size of a pointer in the file's data: 8, or 4 in a 32-bit file.</summary>
+    public int PointerSize { get; init; } = 8;
+
+    /// <summary>[SAS] A pointer (item index) as the file stores it.</summary>
+    public ulong ReadPointer(TagfileReader reader) => PointerSize == 4 ? reader.ReadUInt32() : reader.ReadUInt64();
+
     public List<IndexItem> Items { get; } = new();
 
     /// <summary>

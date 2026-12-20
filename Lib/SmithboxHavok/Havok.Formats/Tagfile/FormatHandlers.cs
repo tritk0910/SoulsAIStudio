@@ -225,7 +225,7 @@ internal static class StringFormat
             return reader.ReadASCII(format >> 16);
         }
 
-        ulong pointer = reader.ReadUInt64();
+        ulong pointer = context.ReadPointer(reader); // [SAS] 4 bytes in a 32-bit file
         if (pointer == 0) return null!;
         if (context.Strings.TryGetValue(pointer, out string? cached)) return cached;
 
@@ -284,7 +284,7 @@ internal static class PointerFormat
 {
     public static object Read(TagfileReader reader, HavokType type, TagfileReadContext context)
     {
-        ulong pointer = reader.ReadUInt64();
+        ulong pointer = context.ReadPointer(reader); // [SAS] 4 bytes in a 32-bit file
         return pointer == 0 ? null! : context.GetItem(pointer, reader)[0];
     }
 
@@ -320,7 +320,7 @@ internal static class RecordFormat
         {
             if (reader.Position - objectOffset > field.Offset)
             {
-                throw new InvalidOperationException("Read past end of field");
+                throw new InvalidOperationException($"Read past end of field ({type.Identity}.{field.Name} at {field.Offset}, read to {reader.Position - objectOffset}; fields: {string.Join(", ", type.Fields.Select(f => $"{f.Name}@{f.Offset}:{f.Type.Identity}/{f.Type.Size}/{f.Type.Kind}"))})"); // [SAS] which one
             }
 
             while (reader.Position - objectOffset < field.Offset)
@@ -428,7 +428,7 @@ internal abstract class ArrayFormat
         if (type.Identity == "hkPropertyBag")
         {
             // the only field is non-serialized
-            reader.AssertUInt64(0);
+            if (context.PointerSize == 4) reader.AssertUInt32(0); else reader.AssertUInt64(0); // [SAS] 32-bit files
             return type.Instantiate();
         }
 
@@ -499,7 +499,7 @@ internal abstract class ArrayFormat
 
     private static object ReadHkReflectAny(TagfileReader reader, TagfileReadContext context)
     {
-        ulong pointer = reader.ReadUInt64();
+        ulong pointer = context.ReadPointer(reader); // [SAS] 4 bytes in a 32-bit file
         if (pointer == 0) return null!;
         object[] objects = context.GetItem(pointer, reader);
         if (objects.Length > 1) throw new NotImplementedException();
@@ -621,7 +621,7 @@ internal sealed class ArrayFormat<T> : ArrayFormat
     private static object ReadHkArray(TagfileReader reader, TagfileReadContext context)
     {
         List<T> list = new();
-        ulong pointer = reader.ReadUInt64();
+        ulong pointer = context.ReadPointer(reader); // [SAS] 4 bytes in a 32-bit file (hkArray is 12 bytes there)
         reader.AssertUInt64(0); // size and flags
         if (pointer != 0) PopulateList(reader, list, pointer, context);
         return list;

@@ -74,9 +74,10 @@ public sealed class HavokTagfileSerializer
         TagfileReader reader = new(data);
         reader.EnterSection("TCM0");
         IReadOnlyList<ulong> ids = ReadTCID(reader);
-        IReadOnlyList<HavokType> types = ReadTYPE(reader, out List<HavokType> hashedTypes, out TypeSection section);
+        IReadOnlyList<HavokType> types = ReadTYPE(reader, out List<HavokType> hashedTypes, out TypeSection? section, out int pointerSize);
         reader.ExitSection();
         reader.Close();
+        if (section is null || pointerSize != 8) throw new InvalidDataException("32-bit type compendiums are not supported."); // [SAS]
 
         return new HavokCompendium(ids.ToList(), types.ToList(), Dialect.Sdk)
         {
@@ -268,10 +269,11 @@ public sealed class HavokTagfileSerializer
         IReadOnlyList<HavokType> types;
         ulong? compendiumId = null;
         TypeSection? typeSection = null;
+        int pointerSize = 8; // [SAS]
         switch (reader.GetSectionId())
         {
             case "TYPE":
-                types = ReadTYPE(reader, out _, out typeSection);
+                types = ReadTYPE(reader, out _, out typeSection, out pointerSize);
                 break;
             case "TCRF":
                 reader.EnterSection("TCRF");
@@ -285,7 +287,7 @@ public sealed class HavokTagfileSerializer
                 throw new InvalidDataException("No TYPE section or compendium reference found");
         }
 
-        IReadOnlyList<object> objects = ReadINDX(reader, types, dataOffset);
+        IReadOnlyList<object> objects = ReadINDX(reader, types, dataOffset, pointerSize);
         reader.ExitSection();
 
         if (objects.FirstOrDefault() is { } root)
@@ -297,11 +299,11 @@ public sealed class HavokTagfileSerializer
         return objects;
     }
 
-    private IReadOnlyList<object> ReadINDX(TagfileReader reader, IReadOnlyList<HavokType> types, long dataOffset)
+    private IReadOnlyList<object> ReadINDX(TagfileReader reader, IReadOnlyList<HavokType> types, long dataOffset, int pointerSize = 8)
     {
         reader.EnterSection("INDX");
 
-        TagfileReadContext context = new(ClassSet);
+        TagfileReadContext context = new(ClassSet) { PointerSize = pointerSize }; // [SAS] PointerSize
         reader.EnterSection("ITEM");
         while (reader.Position < reader.GetSectionEnd())
         {
@@ -351,7 +353,8 @@ public sealed class HavokTagfileSerializer
 
     /// <param name="hashedTypes">The types whose hash is stored: the top level types when writing</param>
     /// <param name="section">The section as it was read, to write it back</param>
-    private IReadOnlyList<HavokType> ReadTYPE(TagfileReader reader, out List<HavokType> hashedTypes, out TypeSection section)
+    /// <param name="pointerSize">[SAS] 8, or 4 for a 32-bit file (read with its own type definitions)</param>
+    private IReadOnlyList<HavokType> ReadTYPE(TagfileReader reader, out List<HavokType> hashedTypes, out TypeSection? section, out int pointerSize)
     {
         long start = reader.Position;
         hashedTypes = new List<HavokType>();
@@ -362,13 +365,19 @@ public sealed class HavokTagfileSerializer
         reader.ExitSection();
 
         IReadOnlyList<string> typeStrings = ReadStrings(reader);
-        IReadOnlyList<HavokTypeBuilder> typeBuilders = ReadTNA1(reader, typeStrings);
+        IReadOnlyList<HavokTypeBuilder> typeBuilders = ReadTNA1(reader, typeStrings, id => Registry.GetType(id)?.Type); // [SAS] + C# types
 
         // the type bodies are only needed for the identities, since types are looked up in the registry
         IReadOnlyList<string> fieldStrings = ReadStrings(reader);
         ReadTBDY(reader, typeBuilders, fieldStrings);
 
+        // [SAS] A 32-bit file (4-byte pointers, 12-byte hkArray; older export tools) is laid out differently from the
+        // registry's 64-bit types: it is read with its own type definitions, bound to the registry's C# types by identity.
+        bool is32Bit = typeBuilders.Any(b => b.Name == "hkArray" && b.Size == 12);
+        pointerSize = is32Bit ? 4 : 8;
+
         IReadOnlyList<HavokType> types = GetTypesFromRegistry(typeBuilders, out IReadOnlyList<HavokType?> fileTypes); // [SAS] + the file's own definitions
+        if (is32Bit) types = fileTypes.Select((t, i) => t ?? types[i]).ToArray(); // [SAS]
 
         if (reader.GetSectionId() == "THSH")
         {
@@ -380,7 +389,8 @@ public sealed class HavokTagfileSerializer
 
         reader.ExitSection();
 
-        section = new TypeSection(reader.GetBytes(start, (int)(reader.Position - start)), types);
+        // [SAS] a 32-bit type section can't be written back with 64-bit data: written files get their own
+        section = is32Bit ? null : new TypeSection(reader.GetBytes(start, (int)(reader.Position - start)), types);
         return types;
     }
 
@@ -401,7 +411,8 @@ public sealed class HavokTagfileSerializer
         return strings;
     }
 
-    private static IReadOnlyList<HavokTypeBuilder> ReadTNA1(TagfileReader reader, IReadOnlyList<string> typeStrings)
+    /// <param name="typeOf">[SAS] The C# type of a file type by identity (the registry's), so the file's own definitions can be read into objects</param>
+    private static IReadOnlyList<HavokTypeBuilder> ReadTNA1(TagfileReader reader, IReadOnlyList<string> typeStrings, Func<string, Type?>? typeOf = null)
     {
         // TNAM in 2015 files
         reader.EnterSection(reader.GetSectionId() == "TNAM" ? "TNAM" : "TNA1");
@@ -420,7 +431,7 @@ public sealed class HavokTagfileSerializer
         // type 0 is the null type, which is not serialized
         HavokTypeBuilder[] typeBuilders = new HavokTypeBuilder[entries.Count + 1];
         typeBuilders[0] = new HavokTypeBuilder().WithName("NULL").WithFlags(HavokType.TypeFlags.NonSerializable);
-        for (int i = 1; i < typeBuilders.Length; i++) typeBuilders[i] = new HavokTypeBuilder();
+        for (int i = 1; i < typeBuilders.Length; i++) typeBuilders[i] = typeOf is null ? new HavokTypeBuilder() : new HavokTypeBuilder(typeOf); // [SAS] typeOf
         for (int i = 1; i < typeBuilders.Length; i++)
         {
             HavokTypeBuilder builder = typeBuilders[i];
