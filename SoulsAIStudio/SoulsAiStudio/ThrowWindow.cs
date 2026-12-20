@@ -30,8 +30,10 @@ namespace SoulsAiStudio.App
         private string _filter = "";
         private ThrowRow? _row;
         private ThrowPartner? _partner;
+        private readonly List<ThrowPartner> _retired = new(); // taken out of their scene, GPU resources not freed yet (ThrowPartner.TryRelease)
         private string? _partnerError;
         private string? _clipError;
+        private string? _otherClipError; // the other character's clip, refreshed every frame (a search can still be running)
         private string _partsText = "";
         private int _offsetFrames; // the other character starts this many frames after (or before) the loaded one
 
@@ -45,6 +47,7 @@ namespace SoulsAiStudio.App
 
         public bool Build()
         {
+            _retired.RemoveAll(p => p.TryRelease());
             if (!IsOpen)
             {
                 if (_partner != null) EndPreview();
@@ -126,6 +129,7 @@ namespace SoulsAiStudio.App
             var messages = new List<string>();
             if (_partnerError != null) messages.Add(_partnerError);
             if (_clipError != null) messages.Add(_clipError);
+            if (_otherClipError != null) messages.Add(_otherClipError);
             if (_partner is { PartErrors.Count: > 0 }) messages.Add("Parts: " + string.Join(", ", _partner.PartErrors));
             DrawTable(rows, chr, 1 + Math.Max(1, messages.Count));
             foreach (string m in messages) ImGui.TextColored(Theme.Warn, m.Replace("%", "%%"));
@@ -216,10 +220,15 @@ namespace SoulsAiStudio.App
 
         private void EndPreview()
         {
-            _partner?.Dispose();
+            if (_partner != null)
+            {
+                _partner.Dispose();
+                if (!_partner.TryRelease()) _retired.Add(_partner);
+            }
             _partner = null;
             _partnerError = null;
             _anchor = null;
+            _otherClipError = null;
         }
 
         /// <summary>Loads the other character when needed and poses it on the loaded animation's clock.</summary>
@@ -244,10 +253,11 @@ namespace SoulsAiStudio.App
             }
 
             EditableClip? clip = null;
+            _otherClipError = null;
             if (otherAnim > 0)
             {
                 clip = _partner.Clip(otherAnim, chr, out string? err);
-                if (err != null) _clipError = err;
+                _otherClipError = err;
             }
             float time = _app.Bridge.CurrentAnimData()?.Time ?? 0;
             float frame = clip != null ? Math.Max(0, time / clip.FrameDuration - _offsetFrames * (1f / 30f) / clip.FrameDuration) : 0;

@@ -82,6 +82,8 @@ namespace SoulsAiStudio.App
                 {
                     var bnd = doc.GameData.FileExists(path) ? doc.GameData.ReadBinder(path, warningOnFail: false) : null;
                     if (bnd == null) partner.PartErrors.Add($"{part}: not found");
+                    else if (!bnd.Files.Any(f => f.Name.EndsWith(".flver", StringComparison.OrdinalIgnoreCase)))
+                        partner.PartErrors.Add($"{part}: empty (no model in this partsbnd; mods do this to hide a part)");
                     else if (!partner.Add(part, bnd, skeletonOnly, null, null)) partner.PartErrors.Add($"{part}: no skeleton");
                 }
                 catch (Exception ex) { partner.PartErrors.Add($"{part}: {ex.GetBaseException().Message}"); }
@@ -134,24 +136,83 @@ namespace SoulsAiStudio.App
             string via = clipAnim != fullAnim ? $" (plays {AnimName(clipAnim)})" : "";
             try
             {
+                bool found = false;
+                // the likely files first (cheap), then every anibnd of the character (the clip can be anywhere:
+                // c0000's a241_511110 vs c7110 is in c0000_c1470)
                 foreach (string file in ThrowRow.AnibndCandidates(Chr, clipAnim, opponent))
+                    if (TryRead(file, id, fullAnim, via, ref clip, ref error)) { found = true; break; }
+                if (!found)
                 {
-                    string path = "/chr/" + file;
-                    if (!_doc.GameData.FileExists(path)) continue;
-                    var bnd = _doc.GameData.ReadBinder(path, warningOnFail: false);
-                    var hkx = bnd?.Files.FirstOrDefault(f => f.ID == id);
-                    if (bnd == null || hkx == null) continue;
-                    var compFile = bnd.Files.FirstOrDefault(f => f.ID == SekiroAnimSource.CompendiumBinderId);
-                    var comp = compFile != null ? HavokAnimationReader.ReadCompendium(SekiroAnimSource.Game, compFile.Bytes) : _source.Compendium;
-                    clip = EditableClip.Read(SekiroAnimSource.Game, hkx.Bytes, comp, _source.Skeleton);
-                    if (clip == null) error = $"{file}: {AnimName(fullAnim)} could not be decoded{via}.";
-                    break;
+                    var scan = ScanAllAnibnds();
+                    if (!scan.IsCompleted)
+                    {
+                        error = $"{AnimName(fullAnim)}{via}: searching every {ThrowRow.ChrName(Chr)} anibnd...";
+                        return null; // not cached: asked again next frame
+                    }
+                    if (scan.Result.TryGetValue(id, out string? file) && TryRead(file, id, fullAnim, via, ref clip, ref error)) found = true;
                 }
-                if (clip == null && error == null) error = $"{AnimName(fullAnim)} {via} is not in any {ThrowRow.ChrName(Chr)} anibnd.";
+                if (!found) error = $"{AnimName(fullAnim)}{via} is not in any {ThrowRow.ChrName(Chr)} anibnd (mod or game chr folder).";
             }
             catch (Exception ex) { error = $"{AnimName(fullAnim)}: {ex.GetBaseException().Message}"; }
             _clips[fullAnim] = (clip, error);
             return clip;
+        }
+
+        /// <summary>Reads clip binder <paramref name="id"/> from chr/<paramref name="file"/> (mod first); false when that file does not have it.</summary>
+        private bool TryRead(string file, long id, long fullAnim, string via, ref EditableClip? clip, ref string? error)
+        {
+            string path = "/chr/" + file;
+            if (!_doc.GameData.FileExists(path)) return false;
+            var bnd = _doc.GameData.ReadBinder(path, warningOnFail: false);
+            var hkx = bnd?.Files.FirstOrDefault(f => f.ID == id);
+            if (bnd == null || hkx == null) return false;
+            var compFile = bnd.Files.FirstOrDefault(f => f.ID == SekiroAnimSource.CompendiumBinderId);
+            var comp = compFile != null ? HavokAnimationReader.ReadCompendium(SekiroAnimSource.Game, compFile.Bytes) : _source.Compendium;
+            clip = EditableClip.Read(SekiroAnimSource.Game, hkx.Bytes, comp, _source.Skeleton);
+            if (clip == null) error = $"{file}: {AnimName(fullAnim)} could not be decoded{via}.";
+            return true;
+        }
+
+        private static readonly Dictionary<string, System.Threading.Tasks.Task<Dictionary<long, string>>> _scans = new();
+
+        /// <summary>
+        /// Which file holds each binder ID, over every chr/cXXXX*.anibnd.dcx of this character (a mod file replaces the
+        /// game's of the same name). Built once per game + mod folder, in the background (~44 files for c0000).
+        /// </summary>
+        private System.Threading.Tasks.Task<Dictionary<long, string>> ScanAllAnibnds()
+        {
+            string name = ThrowRow.ChrName(Chr);
+            string? mod = _doc.GameData.ModengineRootPath, game = _doc.GameData.InterrootPath;
+            string key = $"{name}|{game}|{mod}";
+            lock (_scans)
+            {
+                if (!_scans.TryGetValue(key, out var task))
+                    _scans[key] = task = System.Threading.Tasks.Task.Run(() => Scan(name, new[] { mod, game }));
+                return task;
+            }
+        }
+
+        private static Dictionary<long, string> Scan(string chrName, string?[] roots)
+        {
+            var where = new Dictionary<long, string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string? root in roots)
+            {
+                string dir = root == null ? "" : System.IO.Path.Combine(root, "chr");
+                if (!System.IO.Directory.Exists(dir)) continue;
+                foreach (string path in System.IO.Directory.GetFiles(dir, chrName + "*.anibnd.dcx").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                {
+                    string file = System.IO.Path.GetFileName(path);
+                    if (!seen.Add(file)) continue; // the mod's copy wins
+                    try
+                    {
+                        foreach (var f in BND4.Read(path).Files)
+                            where.TryAdd(f.ID, file);
+                    }
+                    catch (Exception) { } // unreadable file: skipped
+                }
+            }
+            return where;
         }
 
         public static string AnimName(long full) => $"a{full / 1_000_000:D3}_{full % 1_000_000:D6}";
@@ -179,10 +240,15 @@ namespace SoulsAiStudio.App
                     var x = local[p];
                     return new SoulsAssetPipeline.Animation.NewBlendableTransform(x.Translation, x.Scale, x.Rotation);
                 });
-                lock (model.SkeletonFlver._lock_OtherSkeletonMapping)
+                var flver = model.SkeletonFlver;
+                lock (flver._lock_OtherSkeletonMapping)
                 {
-                    if (model.SkeletonFlver.OtherSkeletonThisIsMappedTo != ms) model.SkeletonFlver.MapToOtherSkeleton(ms);
-                    model.SkeletonFlver.CopyMatricesDirectlyFromOtherSkeleton(writeToShaderMatrices: true);
+                    if (flver.OtherSkeletonThisIsMappedTo != ms) flver.MapToOtherSkeleton(ms);
+                    // Bones the HKX skeleton has take its pose; bones only the FLVER has (a part's hair / cloth / extra
+                    // bones) follow their parent with their reference transform. Copying only the mapped bones left those
+                    // in the standing bind pose, floating where the head was.
+                    flver.CalculateFKFromLocalTransforms((i, _, _) => flver.Bones[i].ReferenceLocalTransform);
+                    for (int i = 0; i < flver.Bones.Count; i++) flver.CopyBoneToShaderMatrices(i);
                 }
                 model.CurrentTransform = model.StartTransform = new Transform(world);
             }
@@ -200,9 +266,12 @@ namespace SoulsAiStudio.App
             return list.Count > 0 ? list[0] : null;
         }
 
+        private readonly List<Model> _toRelease = new();
+
         /// <summary>
         /// Takes the models out of the scene they were added to: the document they were loaded in, which may no longer be
-        /// the one in front (another DSAS tab was opened or picked; that tab keeps its scene, so they must go).
+        /// the one in front (another DSAS tab was opened or picked; that tab keeps its scene, so they must go). Their GPU
+        /// resources are freed by <see cref="TryRelease"/>, which waits until that tab is in front again.
         /// </summary>
         public void Dispose()
         {
@@ -215,11 +284,31 @@ namespace SoulsAiStudio.App
                     if (scene != null)
                         lock (scene._lock_ModelLoad_Draw)
                             removed = scene.Models.Remove(model);
-                    if (removed) model.Dispose();
+                    if (removed) _toRelease.Add(model);
                 }
                 catch (Exception) { } // a closed tab already disposed its scene and models
             }
             _models.Clear();
+            TryRelease();
+        }
+
+        /// <summary>
+        /// Frees the removed models once that is safe; true when nothing is left. DSAS's material dispose keeps a texture
+        /// only when it is in the <i>front</i> tab's texture pool: done while another tab is in front, it destroyed textures
+        /// that this tab's pool still hands out, and the next load of the same parts drew nothing (only the head, whose
+        /// textures come from elsewhere, was left).
+        /// </summary>
+        public bool TryRelease()
+        {
+            if (_toRelease.Count == 0) return true;
+            if (!_doc.IsDisposed && !ReferenceEquals(zzz_DocumentManager.CurrentDocument, _doc)) return false;
+            foreach (var model in _toRelease)
+            {
+                try { model.Dispose(); }
+                catch (Exception) { } // the tab was closed: its pool already freed the shared textures
+            }
+            _toRelease.Clear();
+            return true;
         }
     }
 }
