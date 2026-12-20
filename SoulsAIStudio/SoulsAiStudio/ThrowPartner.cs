@@ -27,7 +27,10 @@ namespace SoulsAiStudio.App
         private SoulsAiStudio.Core.Anim.TaeHkxRedirects? _redirects;
 
         /// <summary>Main model: owns the dummy polys (the chrbnd's FLVER).</summary>
-        private Model Main => _models[0].Model;
+        public Model Main => _models[0].Model;
+
+        /// <summary>Weapon models (the player's katana, ...), each placed at a dummy poly of <see cref="Main"/> (-1 = hidden).</summary>
+        private readonly List<(Model Model, int Dummy)> _weapons = new();
 
         /// <summary>Parts that could not be loaded (shown in the window).</summary>
         public List<string> PartErrors { get; } = new();
@@ -43,7 +46,7 @@ namespace SoulsAiStudio.App
         /// Loads character <paramref name="chr"/> (mod folder first) with the skeleton of its anibnd, plus <paramref name="parts"/>
         /// (partsbnd names in parts/, e.g. bd_m_9000) on the same skeleton. Null + reason when it cannot be shown.
         /// </summary>
-        public static ThrowPartner? Load(int chr, IReadOnlyList<string> parts, out string? error)
+        public static ThrowPartner? Load(int chr, IReadOnlyList<string> parts, out string? error, IReadOnlyList<string>? weapons = null)
         {
             error = null;
             var doc = zzz_DocumentManager.CurrentDocument;
@@ -88,6 +91,12 @@ namespace SoulsAiStudio.App
                 }
                 catch (Exception ex) { partner.PartErrors.Add($"{part}: {ex.GetBaseException().Message}"); }
             }
+            if (weapons != null)
+                for (int w = 0; w < weapons.Count && w < 2; w++)
+                {
+                    try { partner.AddWeapon(weapons[w], left: w == 1); }
+                    catch (Exception ex) { partner.PartErrors.Add($"{weapons[w]}: {ex.GetBaseException().Message}"); }
+                }
             return partner;
         }
 
@@ -106,6 +115,39 @@ namespace SoulsAiStudio.App
             return true;
         }
 
+        /// <summary>
+        /// Adds weapon partsbnd <paramref name="name"/> (e.g. WP_A_0300) held in the right or left hand: its models 0–3, each
+        /// at the dummy poly its EquipParamWeapon row's WepAbsorpPosParam names (one-handed), as DSAS's ChrAsm does.
+        /// </summary>
+        private void AddWeapon(string name, bool left)
+        {
+            name = name.Trim();
+            if (name.EndsWith(".partsbnd.dcx", StringComparison.OrdinalIgnoreCase)) name = name[..^".partsbnd.dcx".Length];
+            int us = name.LastIndexOf('_');
+            if (us < 0 || !short.TryParse(name.AsSpan(us + 1), out short modelId)) { PartErrors.Add($"{name}: not a weapon partsbnd name (WP_A_0300)"); return; }
+            var pm = _doc.ParamManager;
+            var wpn = pm?.EquipParamWeapon?.Where(kv => kv.Value.EquipModelID == modelId).OrderBy(kv => kv.Key).Select(kv => kv.Value).FirstOrDefault();
+            if (wpn == null) { PartErrors.Add($"{name}: no EquipParamWeapon row uses model {modelId}"); return; }
+            ParamData.WepAbsorpPosParam? absorp = null;
+            if (pm!.WepAbsorpPosParam != null && pm.WepAbsorpPosParam.TryGetValue(wpn.WepAbsorpPosID, out var a)) absorp = a;
+            var type = left ? ParamData.WepAbsorpPosParam.NewWepAbsorpPosType.Left : ParamData.WepAbsorpPosParam.NewWepAbsorpPosType.Right;
+            if (absorp == null || !absorp.NewAbsorpPos.TryGetValue(type, out var cluster)) { PartErrors.Add($"{name}: no WepAbsorpPosParam {wpn.WepAbsorpPosID}"); return; }
+            int[] dummies = { cluster.Model0DummyPoly, cluster.Model1DummyPoly, cluster.Model2DummyPoly, cluster.Model3DummyPoly };
+
+            string path = $"/parts/{name}.partsbnd.dcx";
+            var bnd = _doc.GameData.FileExists(path) ? _doc.GameData.ReadBinder(path, warningOnFail: false) : null;
+            if (bnd == null) { PartErrors.Add($"{name}: not found"); return; }
+            for (int i = 0; i < 4; i++)
+            {
+                var model = new Model(_doc, null, name, bnd, modelIndex: i, null, ignoreStaticTransforms: true);
+                if (model.AnimContainer == null) { model.Dispose(); continue; }
+                model.Name = $"{name} #{i} (throw partner)";
+                lock (_doc.Scene._lock_ModelLoad_Draw)
+                    _doc.Scene.Models.Add(model);
+                _weapons.Add((model, dummies[i]));
+            }
+        }
+
         /// <summary>False once DSAS cleared the scene (another character was loaded) or the document changed.</summary>
         public bool IsAlive
         {
@@ -119,7 +161,11 @@ namespace SoulsAiStudio.App
 
         public bool Visible
         {
-            set { foreach (var (m, _) in _models) m.IsVisibleByUser = value; }
+            set
+            {
+                foreach (var (m, _) in _models) m.IsVisibleByUser = value;
+                foreach (var (m, _) in _weapons) m.IsVisibleByUser = value;
+            }
         }
 
         /// <summary>
@@ -252,6 +298,21 @@ namespace SoulsAiStudio.App
                 }
                 model.CurrentTransform = model.StartTransform = new Transform(world);
             }
+
+            // Weapons at their dummy polys, the way DSAS's ChrAsm places them for Sekiro / ER (flipped backwards).
+            foreach (var (weapon, dmy) in _weapons)
+            {
+                var at = dmy >= 0 ? DummyLocal(Main, dmy) : null;
+                var m = at is { } d ? XMatrix.CreateRotationY(MathF.PI) * d * world : XMatrix.CreateScale(0) * world;
+                weapon.CurrentTransform = weapon.StartTransform = new Transform(m);
+                // the weapon's own bones in their bind pose (DSAS animates them through ChrAsm, which this is not part of)
+                if (weapon.SkeletonFlver is { } wf)
+                    lock (wf._lock_OtherSkeletonMapping)
+                    {
+                        wf.CalculateFKFromLocalTransforms((i, _, _) => wf.Bones[i].ReferenceLocalTransform);
+                        for (int i = 0; i < wf.Bones.Count; i++) wf.CopyBoneToShaderMatrices(i);
+                    }
+            }
         }
 
         /// <summary>Dummy poly <paramref name="id"/> relative to the character's root (after <see cref="Pose"/>); null when the model has none.</summary>
@@ -276,7 +337,7 @@ namespace SoulsAiStudio.App
         public void Dispose()
         {
             var scene = _doc.Scene;
-            foreach (var (model, _) in _models)
+            foreach (var model in _models.Select(m => m.Model).Concat(_weapons.Select(w => w.Model)))
             {
                 try
                 {
@@ -289,6 +350,7 @@ namespace SoulsAiStudio.App
                 catch (Exception) { } // a closed tab already disposed its scene and models
             }
             _models.Clear();
+            _weapons.Clear();
             TryRelease();
         }
 

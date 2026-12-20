@@ -191,6 +191,18 @@ namespace SoulsAiStudio.App
         }
 
         /// <summary>Selects animation <paramref name="animId"/> (e.g. 3002 → a000_003002) in DSAS's timeline/viewport.</summary>
+        /// <summary>Full ID of the animation picked in the TAE editor of the tab in front; null when none.</summary>
+        public long? SelectedAnimFullId
+        {
+            get
+            {
+                var doc = zzz_DocumentManager.CurrentDocument;
+                var ed = doc?.EditorScreen;
+                if (ed == null || !ed.IsFileOpen || ed.SelectedAnim is not { IS_DUMMY_ANIM: false } a || ed.Proj is not { } proj) return null;
+                return a.SplitID.GetFullID(proj);
+            }
+        }
+
         public bool GotoAnim(long animId)
         {
             var doc = zzz_DocumentManager.CurrentDocument;
