@@ -349,7 +349,7 @@ namespace SoulsAiStudio.App
                         tae.CurrentAnimUndoMan.NewAction(() => TaeBeautify.Apply(anim, plan, tae.Proj?.Template), null, "Beautify TAE");
                 }
                 if (hover)
-                    ImGui.SetTooltip("Put every event of the same kind on one row (the top-most row of that kind), remove the empty rows.\n" +
+                    ImGui.SetTooltip("Put the events of each kind on one row (the top-most row of that kind), remove the empty rows.\nBlocks that overlap in time get another row of the same kind right below.\n" +
                                      "Same events, same times: only the rows change. Ctrl+Z undoes it.");
             }
             catch (Exception ex) { App.ReportError("Beautify TAE", ex); }

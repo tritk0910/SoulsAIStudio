@@ -13,14 +13,14 @@ namespace SoulsAiStudio.App
     /// the top-most row that already had that kind. Kind = event type, and for ChrActionFlag (type 0 / 300) also the flag
     /// (DSAS names those rows "Flag 23: ..."). Rows end up in the order of their first row before (top stays top); rows
     /// left empty are removed. Events only move between rows of the same TrackType / TrackData, so for games where a
-    /// track means something (ER/AC6 cutscene entity tracks) nothing changes meaning. Two events of the same kind that
-    /// start at the same time would hide each other on one row: the second goes on a row of the same kind right below.
+    /// track means something (ER/AC6 cutscene entity tracks) nothing changes meaning. Blocks never overlap on a row: an
+    /// event that overlaps one already on its kind's row goes on the next row of that kind (added right below as needed).
     /// </summary>
     internal static class TaeBeautify
     {
         private readonly record struct Kind(bool HasTrack, int TrackType, TAE.ActionTrack.ActionTrackDataStruct Data, int Type, int Flag);
 
-        private const float SameStart = 0.001f;
+        private const float Touch = 0.0001f; // one block ending where the next starts is not an overlap
 
         /// <summary>The new rows and the row of each event, or null when the animation is already tidy.</summary>
         public sealed record Plan(List<DSAProj.ActionTrack> Tracks, Dictionary<DSAProj.Action, int> TrackOf);
@@ -53,21 +53,21 @@ namespace SoulsAiStudio.App
             {
                 // rows that were already this kind keep their name / settings, top-most first
                 var reusable = tracks.Where(t => trackKind.TryGetValue(t, out var k) && k == g.Key).ToList();
-                var lanes = new List<List<float>>();
+                var laneEnd = new List<float>(); // end time of the last block on each row of this kind
                 var laneRow = new List<int>();
                 foreach (var x in g.OrderBy(x => x.Act.StartTime).ThenBy(x => x.Act.TrackIndex))
                 {
-                    int lane = lanes.FindIndex(l => !l.Any(s => Math.Abs(s - x.Act.StartTime) < SameStart));
+                    int lane = laneEnd.FindIndex(end => end <= x.Act.StartTime + Touch); // events come sorted by start
                     if (lane < 0)
                     {
-                        lanes.Add(new List<float>());
-                        lane = lanes.Count - 1;
+                        laneEnd.Add(0);
+                        lane = laneEnd.Count - 1;
                         var t = reusable.FirstOrDefault(r => !used.Contains(r)) ?? NewTrackLike(x.Track);
                         used.Add(t);
                         laneRow.Add(newTracks.Count);
                         newTracks.Add(t);
                     }
-                    lanes[lane].Add(x.Act.StartTime);
+                    laneEnd[lane] = Math.Max(x.Act.EndTime, x.Act.StartTime + 2 * Touch); // a zero-length block still takes its spot
                     trackOf[x.Act] = laneRow[lane];
                 }
             }
