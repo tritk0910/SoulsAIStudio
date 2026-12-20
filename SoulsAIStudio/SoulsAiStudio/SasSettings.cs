@@ -72,8 +72,10 @@ namespace SoulsAiStudio.App
         public float GraphRowStripe { get; set; } = 0.3f;
         /// <summary>TAE graph: colored strip on blocks that differ from the game's anibnd (modified / added). See <see cref="TaeVanilla"/>.</summary>
         public bool GraphMarkVanillaChanges { get; set; } = true;
-        /// <summary>TAE graph "Clean Look": blocks colored by event kind, rounded corners, event name bright and values dimmer (<see cref="GraphStyle"/>).</summary>
+        /// <summary>TAE graph "Clean Look": rounded corners, event name bright and values dimmer (<see cref="GraphStyle"/>). Colors: <see cref="GraphBlockColorsByKind"/>.</summary>
         public bool GraphCleanLook { get; set; } = true;
+        /// <summary>TAE graph block colors: true = by event kind (<see cref="GraphStyle"/>), false = DSAS's default (one blue for every block).</summary>
+        public bool GraphBlockColorsByKind { get; set; }
         /// <summary>Throws window: partsbnd files (parts/) that make up the player c0000, whose chrbnd only has the skeleton.</summary>
         public string ThrowPlayerParts { get; set; } = "fc_m_0100 hd_m_9110 bd_m_9000 am_m_9000 lg_m_9000";
         /// <summary>Throws window: weapon partsbnds the player c0000 holds, right hand then left (WP_A_0300 = the katana).</summary>

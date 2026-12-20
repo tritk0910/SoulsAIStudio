@@ -8,9 +8,9 @@ using XVector2 = Microsoft.Xna.Framework.Vector2;
 namespace SoulsAiStudio.App
 {
     /// <summary>
-    /// "Clean Look" of the TAE graph (Action Graph menu): every block gets the color of its kind of event (SpEffect,
-    /// attack, bullet, effect, sound, blend, flags...), the "End If AI ComboAttack Queued" window stands out in gold,
-    /// corners are rounded, and the block text shows the event name bright with its values dimmer. A color the user set
+    /// TAE graph look (Action Graph menu). Block Colors "By Event Kind": every block gets the color of its kind of event (SpEffect,
+    /// attack, bullet, effect, sound, blend, flags...), the "End If AI ComboAttack Queued" window stands out in gold
+    /// ("Default" keeps DSAS's blue). Clean Look: corners are rounded, the block text shows the event name bright with its values dimmer. A color the user set
     /// on an event (DSAS's custom color) still wins. The kind comes from the event's template name, so it works for any game.
     /// </summary>
     public static class GraphStyle
@@ -83,7 +83,7 @@ namespace SoulsAiStudio.App
         /// </summary>
         public static void Tint(DSAnimStudio.DSAProj.Action act, ref XColor fill, ref XColor line)
         {
-            if (!On) return;
+            if (!SasHooks.App.Settings.GraphBlockColorsByKind) return;
             var c = Colors[KindOf(act)];
             fill = c;
             line = new XColor((byte)(c.R * 0.35f), (byte)(c.G * 0.35f), (byte)(c.B * 0.35f), (byte)255);
@@ -117,10 +117,19 @@ namespace SoulsAiStudio.App
             var s = SasHooks.App.Settings;
             if (ImGuiNET.ImGui.MenuItem("Clean Look", "", s.GraphCleanLook)) { s.GraphCleanLook = !s.GraphCleanLook; s.Save(); }
             if (ImGuiNET.ImGui.IsItemHovered())
-                ImGuiNET.ImGui.SetTooltip("Blocks colored by kind of event, rounded corners, event names bright and values dimmer.\n" +
-                                          "Purple SpEffect · red attack/throw · orange bullet · cyan effect · green sound · blue-violet blend\n" +
-                                          "gold ComboAttack Queued (JumpTable 23) · khaki other flags · pink camera · steel blue movement · brown model/weapon · olive i-frames.\n" +
-                                          "A color set on an event (Edit → Set Custom Color) still wins. Off: DSAS's look.");
+                ImGuiNET.ImGui.SetTooltip("Rounded corners, event names bright and values dimmer. Off: DSAS's square blocks and plain text.");
+            if (ImGuiNET.ImGui.BeginMenu("Block Colors"))
+            {
+                if (ImGuiNET.ImGui.MenuItem("Default", "", !s.GraphBlockColorsByKind)) { s.GraphBlockColorsByKind = false; s.Save(); }
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("DSAS's colors: the same blue for every block.");
+                if (ImGuiNET.ImGui.MenuItem("By Event Kind", "", s.GraphBlockColorsByKind)) { s.GraphBlockColorsByKind = true; s.Save(); }
+                if (ImGuiNET.ImGui.IsItemHovered())
+                    ImGuiNET.ImGui.SetTooltip("Purple SpEffect · red attack/throw · orange bullet · cyan effect · green sound · blue-violet blend\n" +
+                                              "gold ComboAttack Queued (JumpTable 23) · khaki other flags · pink camera · steel blue movement · brown model/weapon · olive i-frames.");
+                ImGuiNET.ImGui.TextDisabled("A color set on an event (Edit → Set Custom Color) always wins.");
+                ImGuiNET.ImGui.EndMenu();
+            }
         }
     }
 }
