@@ -50,6 +50,11 @@ public class ParamLayoutTests(ITestOutputHelper output)
         var beh = ParamLayout.FromXml(DefPath("BehaviorParam"));
         Assert.Equal(0x9, beh.Require("refType").Offset); // what DSAS's BehaviorParam reader uses
         Assert.Equal(0xC, beh.Require("refId").Offset);
+        Assert.Equal(SekiroParamOffsets.AtkThrowTypeId, atk.Require("throwTypeId").Offset);
+        Assert.Equal(PARAMDEF.DefType.u16, atk.Require("throwTypeId").Type);
+        Assert.Equal(SekiroParamOffsets.AtkThrowFlag, atk.Require("throwFlag").Offset);
+        Assert.Equal(PARAMDEF.DefType.u8, atk.Require("throwFlag").Type);
+        Assert.Equal(-1, atk.Require("throwFlag").BitSize); // a whole byte, not a bit field
     }
 
     [RequiresSekiroInstallTheory]
@@ -81,6 +86,30 @@ public class ParamLayoutTests(ITestOutputHelper output)
         }
         output.WriteLine($"{fileName}: {param.Rows.Count} rows, {nonDefault} with spEffectId0");
         Assert.True(param.Rows.Count > 100);
+    }
+
+    [RequiresSekiroInstallFact]
+    public void AtkThrowFields_RawOffsets_MatchApplyParamdef_OnGameParam()
+    {
+        if (!OodleSupport.EnsureLoaded()) return;
+        string bndPath = Path.Combine(TestPaths.SekiroInstallDir, "param", "gameparam", "gameparam.parambnd.dcx");
+        if (!File.Exists(bndPath)) return;
+        var file = BND4.Read(bndPath).Files.First(f => f.Name.EndsWith("\\AtkParam_Npc.param", StringComparison.OrdinalIgnoreCase));
+        byte[] raw = file.Bytes.ToArray();
+        var param = PARAM.Read(raw);
+        param.ApplyParamdef(PARAMDEF.XmlDeserialize(DefPath("AtkParam")));
+        var dataOffset = typeof(PARAM.Row).GetField("DataOffset", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        int starts = 0;
+        foreach (var row in param.Rows)
+        {
+            long start = (long)dataOffset.GetValue(row)!;
+            Assert.Equal(Convert.ToInt32(row["throwTypeId"].Value), BitConverter.ToUInt16(raw, (int)start + SekiroParamOffsets.AtkThrowTypeId));
+            byte flag = raw[start + SekiroParamOffsets.AtkThrowFlag];
+            Assert.Equal(Convert.ToInt32(row["throwFlag"].Value), flag);
+            if (flag is 1 or 3) starts++;
+        }
+        output.WriteLine($"AtkParam_Npc: {param.Rows.Count} rows, {starts} start a throw");
+        Assert.True(starts > 0);
     }
 
     [RequiresSekiroInstallFact]

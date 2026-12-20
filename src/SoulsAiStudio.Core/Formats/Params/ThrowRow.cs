@@ -64,6 +64,36 @@ public sealed record ThrowRow(
     /// <summary>"c0000" for 0, "c5400" for 5400.</summary>
     public static string ChrName(int chr) => $"c{chr:D4}";
 
+    /// <summary>Identifies a row together with the animation categories its two sides play (see <see cref="Variants"/>).</summary>
+    public string Key => $"{Id}/{AtkAnimOffset}/{DefAnimOffset}";
+
+    /// <summary>
+    /// The row as <paramref name="chr"/> can play it. An enemy's side with category 0 has no category of its own: the game
+    /// adds the one the character is in (a100 in a boss's second phase), so a000_004100 and a100_004100 can both be that
+    /// side. One row per category of <paramref name="animsWithSubId"/> (the full IDs in <paramref name="chr"/>'s TAE with
+    /// the side's sub ID), with that side's offset set. When <paramref name="chr"/> is the thrower and
+    /// <paramref name="startCategories"/> knows in which categories its attacks start this row's throw (AtkParam
+    /// <c>throwFlag</c> "start throw" with the row's <see cref="ThrowTypeId"/>: the grab hit, which then plays the row's
+    /// animation in the category the character is in), only those categories are kept (if any match). The player's rows,
+    /// and rows whose side names its category, are returned as they are.
+    /// </summary>
+    public static List<ThrowRow> Variants(ThrowRow row, int chr, Func<int, IReadOnlyList<long>> animsWithSubId,
+        Func<int, IReadOnlySet<int>?>? startCategories = null)
+    {
+        bool atk = row.AtkChrId == chr;
+        int sub = atk ? row.AtkAnimId : row.DefAnimId;
+        int offset = atk ? row.AtkAnimOffset : row.DefAnimOffset;
+        if (chr == 0 || offset != 0 || sub <= 0 || sub >= 1_000_000) return [row];
+        var anims = animsWithSubId(sub).Where(a => a % 1_000_000 == sub).Distinct().OrderBy(a => a).ToList();
+        if (anims.Count == 0) return [row];
+        if (atk && startCategories?.Invoke(row.ThrowTypeId) is { Count: > 0 } cats && anims.Count > 1)
+        {
+            var matching = anims.Where(a => cats.Contains((int)(a / 1_000_000))).ToList();
+            if (matching.Count > 0) anims = matching;
+        }
+        return anims.Select(a => atk ? row with { AtkAnimOffset = (int)(a / 1_000_000) } : row with { DefAnimOffset = (int)(a / 1_000_000) }).ToList();
+    }
+
     /// <summary>Rows where <paramref name="chr"/> is the thrower or the receiver (both sides of a row against itself count once).</summary>
     public static List<ThrowRow> Involving(IEnumerable<ThrowRow> rows, int chr) =>
         rows.Where(r => r.Id > 0 && (r.AtkChrId == chr || r.DefChrId == chr) && (r.AtkAnimId > 0 || r.DefAnimId > 0)).ToList();

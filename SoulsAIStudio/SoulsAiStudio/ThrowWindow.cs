@@ -76,7 +76,7 @@ namespace SoulsAiStudio.App
 
         private object? _doc; // the DSAS tab _row / _partner belong to
         private int? _chrOfRow; // the character _row was picked for
-        private readonly Dictionary<int, int> _rowIdOfChr = new(); // the row picked for each character, kept across tab switches
+        private readonly Dictionary<int, string> _rowIdOfChr = new(); // the row picked for each character, kept across tab switches
         private bool _restorePending; // pick that character's row again once its rows are listed
         private List<ThrowRow>? _rows; // rows of the loaded character (with the held-at edits), this frame
         private string? _rowsError;
@@ -101,7 +101,7 @@ namespace SoulsAiStudio.App
         private void Remember()
         {
             if (_chrOfRow is not int c) return;
-            if (_row != null) _rowIdOfChr[c] = _row.Id;
+            if (_row != null) _rowIdOfChr[c] = _row.Key;
             else _rowIdOfChr.Remove(c);
         }
 
@@ -113,7 +113,8 @@ namespace SoulsAiStudio.App
             if (_app.Bridge.LoadedChrNumber is not int chr) return;
             var all = _app.Bridge.ThrowRows(out _rowsError);
             if (all == null) return;
-            _rows = ThrowRow.Involving(all, chr).Select(_edits.Row).ToList();
+            _rows = ThrowRow.Involving(all, chr).Select(_edits.Row)
+                .SelectMany(r => ThrowRow.Variants(r, chr, _app.Bridge.ThrowAnimsWithSubId, _app.Bridge.ThrowStartCategories)).ToList();
             if (_chrOfRow is int c && c != chr)
             {
                 // another character was loaded in this tab
@@ -126,12 +127,12 @@ namespace SoulsAiStudio.App
             if (_restorePending)
             {
                 _restorePending = false;
-                if (_row == null && _rowIdOfChr.TryGetValue(chr, out int id) && _rows.FirstOrDefault(x => x.Id == id) is { } again)
+                if (_row == null && _rowIdOfChr.TryGetValue(chr, out string? key) && _rows.FirstOrDefault(x => x.Key == key) is { } again)
                     Pick(again, chr, onlyIfNotShown: true);
             }
             if (_row != null)
             {
-                var same = _rows.FirstOrDefault(x => x.Id == _row.Id);
+                var same = _rows.FirstOrDefault(x => x.Key == _row.Key);
                 if (same == null) { _row = null; EndPreview(); }
                 else _row = same; // a new instance when the params were read again or the row was edited
             }
@@ -146,7 +147,9 @@ namespace SoulsAiStudio.App
 
             ImGui.PushTextWrapPos(0);
             ImGui.TextDisabled($"{ThrowRow.ChrName(chr)}: {rows.Count} ThrowParam rows. Click one: {ThrowRow.ChrName(chr)} plays its side, the other character plays " +
-                               "its side on the same clock (Space / the timeline), held at the dummy poly the row names. Character 0 is the player (c0000).");
+                               "its side on the same clock (Space / the timeline), held at the dummy poly the row names. Character 0 is the player (c0000). " +
+                               "An enemy side with no category of its own (a000 in the row) is listed once per category its TAE has the animation in (a000, a100 for a second phase); " +
+                               "a thrower keeps the categories whose grab starts the row's throw type (hover the thrower anim).");
             ImGui.PopTextWrapPos();
 
             ImGui.SetNextItemWidth(220);
@@ -211,10 +214,11 @@ namespace SoulsAiStudio.App
 
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
-                if (ImGui.Selectable($"{r.Id}##thr{r.Id}", _row?.Id == r.Id, ImGuiSelectableFlags.SpanAllColumns)) Pick(r, chr);
+                if (ImGui.Selectable($"{r.Id}##thr{r.Key}", _row?.Key == r.Key, ImGuiSelectableFlags.SpanAllColumns)) Pick(r, chr);
                 ImGui.TableNextColumn(); ImGui.TextUnformatted(atk ? "throws" : "is thrown");
                 ImGui.TableNextColumn(); ImGui.TextUnformatted(ThrowRow.ChrName(other) + (other == 0 ? " (player)" : ""));
                 ImGui.TableNextColumn(); ImGui.TextUnformatted(atkAnim);
+                if (atk && ImGui.IsItemHovered()) ThrowStartsTip(r.ThrowTypeId);
                 ImGui.TableNextColumn(); ImGui.TextUnformatted(defAnim);
                 ImGui.TableNextColumn(); ImGui.TextUnformatted(held);
                 ImGui.TableNextColumn(); ImGui.TextUnformatted(kind);
@@ -222,6 +226,17 @@ namespace SoulsAiStudio.App
                 ImGui.TableNextColumn(); ImGui.TextUnformatted(range);
             }
             ImGui.EndTable();
+        }
+
+        private void ThrowStartsTip(int throwType)
+        {
+            var starts = _app.Bridge.ThrowStarts();
+            ImGui.SetTooltip((starts == null
+                ? "Which attacks start this throw is not known yet (params / NpcParam not loaded)."
+                : starts.TryGetValue(throwType, out var anims) && anims.Count > 0
+                    ? $"Throw type {throwType} is started by the grab hit in {string.Join(", ", anims.OrderBy(a => a).Take(12).Select(ThrowPartner.AnimName))}" +
+                      $"{(anims.Count > 12 ? ", ..." : "")} (AtkParam_Npc throwFlag \"start throw\"). The row's animation plays in that category."
+                    : $"No attack of this character starts throw type {throwType} (AtkParam_Npc throwFlag \"start throw\" + throwTypeId).").Replace("%", "%%"));
         }
 
         private static string HeldAt(ThrowRow r)

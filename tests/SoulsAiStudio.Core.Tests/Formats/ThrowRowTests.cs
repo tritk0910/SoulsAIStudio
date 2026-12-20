@@ -107,4 +107,44 @@ public class ThrowRowTests(ITestOutputHelper output)
         Assert.Equal((5060, 0, 4100L, 221_600110L, 233), (owl.AtkChrId, owl.DefChrId, owl.AtkFullAnim, owl.DefFullAnim, owl.AtkSorbDmyId));
         output.WriteLine($"{rows.Count} rows, {isshin.Count} with c5400");
     }
+
+    // c5400 (mod): rows 25400000 / 25400200 are both c5400's 4100 with category 0. Throw type 0 is started by a grab in a000,
+    // throw type 2 by one in a100 (second phase). Mikiri 15400001: c5400 receives with 12000, in a000 and a100.
+    private static ThrowRow Grab(int id, int type, int anim) => new(id, 5400, 0, 10, type, anim, 600390, 0, 242, 232, 0, 0, 1000000, -1, -1);
+    private static readonly long[] Tae = { 4100, 4110, 12000, 100_004100, 100_012000, 400_000000 };
+    private static IReadOnlyList<long> WithSub(int sub) => Tae.Where(a => a % 1_000_000 == sub).ToList();
+    private static IReadOnlySet<int>? Types(int throwType) => throwType switch { 0 => new HashSet<int> { 0 }, 2 => new HashSet<int> { 100 }, 9 => new HashSet<int> { 400 }, _ => null };
+
+    [Fact]
+    public void Variants_ThrowerSide_KeepsTheCategoriesWhoseGrabStartsTheRowsThrowType()
+    {
+        var a000 = Assert.Single(ThrowRow.Variants(Grab(25400000, 0, 4100), 5400, WithSub, Types));
+        Assert.Equal(4100, a000.AtkFullAnim);
+        var a100 = Assert.Single(ThrowRow.Variants(Grab(25400200, 2, 4100), 5400, WithSub, Types));
+        Assert.Equal(100_004100, a100.AtkFullAnim);
+        Assert.Equal(242_600390, a100.DefFullAnim); // the player's side is not touched
+        // started nowhere, or only in a category without that anim: every category is offered
+        Assert.Equal(2, ThrowRow.Variants(Grab(25400900, 9, 4100), 5400, WithSub, Types).Count);
+        Assert.Equal(2, ThrowRow.Variants(Grab(25400300, 7, 4100), 5400, WithSub, Types).Count);
+        // no throw types known: every category
+        Assert.Equal(2, ThrowRow.Variants(Grab(25400200, 2, 4100), 5400, WithSub).Count);
+        Assert.NotEqual(a000.Key, a100.Key);
+    }
+
+    [Fact]
+    public void Variants_ReceiverSide_OneRowPerCategory_PlayerAndNamedCategoriesUnchanged()
+    {
+        var mikiri = new ThrowRow(15400001, 0, 5400, 2.1f, 0, 510000, 12000, 242, 0, 266, 0, 0, 40100, -1, 200030);
+        var v = ThrowRow.Variants(mikiri, 5400, WithSub, Types);
+        Assert.Equal(new long[] { 12000, 100_012000 }, v.Select(x => x.DefFullAnim));
+        Assert.All(v, x => Assert.Equal(242_510000, x.AtkFullAnim));
+        // seen from the player: as it is
+        Assert.Same(mikiri, Assert.Single(ThrowRow.Variants(mikiri, 0, WithSub, Types)));
+        // the side names its category: as it is
+        var named = mikiri with { DefAnimOffset = 100 };
+        Assert.Same(named, Assert.Single(ThrowRow.Variants(named, 5400, WithSub, Types)));
+        // not in the TAE at all: as it is
+        var missing = mikiri with { DefAnimId = 19999 };
+        Assert.Same(missing, Assert.Single(ThrowRow.Variants(missing, 5400, WithSub, Types)));
+    }
 }

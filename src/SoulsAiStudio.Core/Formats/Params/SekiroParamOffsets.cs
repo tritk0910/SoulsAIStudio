@@ -25,6 +25,12 @@ public static class SekiroParamOffsets
     /// <summary>AtkParam row size.</summary>
     public const int AtkRowSize = 0x1D0;
 
+    /// <summary>AtkParam <c>throwTypeId</c> (u16): the ThrowParam row (by its <c>throwTypeId</c>) a throw-starting attack starts.</summary>
+    public const int AtkThrowTypeId = 0x70;
+
+    /// <summary>AtkParam <c>throwFlag</c> (u8, ATK_PATAM_THROWFLAG_TYPE): 0 = ordinary attack, 1 = starts the throw <see cref="AtkThrowTypeId"/> names, 2 = a throw's damage, 3 = starts it keeping the damage level.</summary>
+    public const int AtkThrowFlag = 0x85;
+
     /// <summary>BulletParam <c>atkId_Bullet</c> (s32): AtkParam of the bullet's hit.</summary>
     public const int BulletAtkId = 0x0;
 

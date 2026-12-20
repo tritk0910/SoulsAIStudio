@@ -52,7 +52,8 @@ namespace SoulsAiStudio.App
         public bool AnyUnsaved => _edits.Values.Any(e => !e.Saved) || _rows.Values.Any(r => !r.Saved);
 
         /// <summary>The row as edited (pointed at a new dummy), else <paramref name="row"/>.</summary>
-        public ThrowRow Row(ThrowRow row) => _rows.TryGetValue(row.Id, out var e) ? e.Row : row;
+        public ThrowRow Row(ThrowRow row) =>
+            _rows.TryGetValue(row.Id, out var e) ? row with { AtkSorbDmyId = e.Row.AtkSorbDmyId, DefSorbDmyId = e.Row.DefSorbDmyId } : row;
 
         public bool RowChanged(int rowId) => _rows.ContainsKey(rowId);
 
