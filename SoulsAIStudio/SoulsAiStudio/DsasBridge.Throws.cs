@@ -15,6 +15,9 @@ namespace SoulsAiStudio.App
         /// <summary>Character number of the loaded anibnd (c5400.anibnd.dcx → 5400), null when none.</summary>
         public int? LoadedChrNumber => LoadedAnibnd is { } p ? ThrowRow.ChrNumber(Path.GetFileName(p)) : null;
 
+        /// <summary>The document (DSAS tab) in front, as an opaque key; each tab has its own scene.</summary>
+        public object? CurrentDocumentKey => zzz_DocumentManager.CurrentDocument;
+
         /// <summary>Every ThrowParam row; null + reason when the params are not there (not Sekiro, not loaded, another layout).</summary>
         public List<ThrowRow>? ThrowRows(out string? error)
         {

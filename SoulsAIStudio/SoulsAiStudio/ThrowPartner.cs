@@ -200,15 +200,24 @@ namespace SoulsAiStudio.App
             return list.Count > 0 ? list[0] : null;
         }
 
+        /// <summary>
+        /// Takes the models out of the scene they were added to: the document they were loaded in, which may no longer be
+        /// the one in front (another DSAS tab was opened or picked; that tab keeps its scene, so they must go).
+        /// </summary>
         public void Dispose()
         {
-            if (!ReferenceEquals(zzz_DocumentManager.CurrentDocument, _doc)) return; // that document disposed its scene
+            var scene = _doc.Scene;
             foreach (var (model, _) in _models)
             {
-                bool removed;
-                lock (_doc.Scene._lock_ModelLoad_Draw)
-                    removed = _doc.Scene.Models.Remove(model);
-                if (removed) model.Dispose();
+                try
+                {
+                    bool removed = false;
+                    if (scene != null)
+                        lock (scene._lock_ModelLoad_Draw)
+                            removed = scene.Models.Remove(model);
+                    if (removed) model.Dispose();
+                }
+                catch (Exception) { } // a closed tab already disposed its scene and models
             }
             _models.Clear();
         }

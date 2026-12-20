@@ -53,6 +53,17 @@ public class ThrowRowTests(ITestOutputHelper output)
         Assert.Null(ThrowRow.ChrNumber("m10"));
     }
 
+    [Fact]
+    public void AnibndCandidates_VariantOpponent_AlsoTriesTheBaseCharacter()
+    {
+        // ThrowParam 27110000: c0000 a227_600170 vs c7110 — the clip is in c0000_c7100 (no c0000_c7110 has it)
+        var c = ThrowRow.AnibndCandidates(0, 227_600170, 7110);
+        Assert.Equal(new[] { "c0000_c7110.anibnd.dcx", "c0000_c7100.anibnd.dcx" }, c.Take(2));
+        var v = ThrowRow.AnibndCandidates(0, 227_600170, 5063);
+        Assert.Equal(new[] { "c0000_c5063.anibnd.dcx", "c0000_c5060.anibnd.dcx", "c0000_c5000.anibnd.dcx" }, v.Take(3));
+        Assert.Single(ThrowRow.AnibndCandidates(0, 227_600170, 5400), f => f.StartsWith("c0000_c"));
+    }
+
     [RequiresSekiroInstallFact]
     public void Read_MatchesApplyParamdef_OnGameParam()
     {

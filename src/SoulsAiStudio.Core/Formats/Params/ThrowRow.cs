@@ -78,7 +78,13 @@ public sealed record ThrowRow(
         string c = ChrName(chr);
         int category = (int)(fullAnim / 1_000_000);
         var list = new List<string>();
-        if (opponent is int o) list.Add($"{c}_{ChrName(o)}.anibnd.dcx");
+        if (opponent is int o)
+        {
+            list.Add($"{c}_{ChrName(o)}.anibnd.dcx");
+            // a variant shares the base character's file: c0000's a227_600170 vs c7110 is in c0000_c7100
+            if (o % 10 != 0) list.Add($"{c}_{ChrName(o / 10 * 10)}.anibnd.dcx");
+            if (o % 100 != 0) list.Add($"{c}_{ChrName(o / 100 * 100)}.anibnd.dcx");
+        }
         list.Add($"{c}_a{category / 100}xx.anibnd.dcx");
         list.Add($"{c}_a{category / 10:D2}x.anibnd.dcx");
         list.Add($"{c}.anibnd.dcx");

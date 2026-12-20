@@ -50,6 +50,7 @@ namespace SoulsAiStudio.App
                 if (_partner != null) EndPreview();
                 return false;
             }
+            FollowDocument();
             ImGui.SetNextWindowSize(new Vector2(760, 520), ImGuiCond.FirstUseEver);
             if (_focus) { ImGui.SetNextWindowFocus(); _focus = false; }
             bool focused = false;
@@ -66,6 +67,28 @@ namespace SoulsAiStudio.App
             if (!IsOpen) EndPreview();
             else UpdatePreview(); // keep posing while the window is docked behind another tab
             return focused;
+        }
+
+        private object? _doc; // the DSAS tab _row / _partner belong to
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, ThrowRow> _rowOfDoc = new();
+
+        /// <summary>
+        /// Another DSAS tab came to the front: the other character leaves the old tab's scene (each tab has its own, and
+        /// keeps it), and the row picked earlier in the new tab, if any, is shown again there.
+        /// </summary>
+        private void FollowDocument()
+        {
+            var doc = _app.Bridge.CurrentDocumentKey;
+            if (ReferenceEquals(doc, _doc)) return;
+            if (_doc != null)
+            {
+                _rowOfDoc.Remove(_doc);
+                if (_row != null) _rowOfDoc.Add(_doc, _row);
+            }
+            EndPreview();
+            _doc = doc;
+            _row = doc != null && _rowOfDoc.TryGetValue(doc, out var r) ? r : null;
+            _clipError = null;
         }
 
         private static void Tip(string s) { if (ImGui.IsItemHovered()) ImGui.SetTooltip(s.Replace("%", "%%")); }
