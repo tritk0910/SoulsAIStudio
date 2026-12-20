@@ -429,7 +429,7 @@ namespace DSAnimStudio.TaeEditor
                         int w = (int)(act.EndTime * Graph.LayoutManager.SecondsPixelSize) - x;
                         int h = (int)(Graph.LayoutManager.RowHeight);
                         var actionRect = new Rectangle(x, y, w, h);
-                        if (dragRect.Intersects(actionRect) && Graph.ScrollViewer.RelativeViewport.Intersects(actionRect))
+                        if (dragRect.Intersects(actionRect)) // [SAS] no viewport check: rows scrolled out while dragging stay selected
                         {
                             if (!CurrentDragActions.Contains(act))
                                 CurrentDragActions.Add(act);
