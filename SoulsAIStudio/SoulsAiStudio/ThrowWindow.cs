@@ -266,6 +266,29 @@ namespace SoulsAiStudio.App
 
         private void Status(string text, bool warn = false) { _heldStatus = text; _heldStatusWarn = warn; }
 
+        /// <summary>Move a shared dummy itself (for every row that uses it) instead of copying it for the picked row.</summary>
+        private bool _editSharedDummy;
+
+        /// <summary>
+        /// The edit a drag on row <paramref name="r"/>'s held-at dummy goes to: the dummy's own, or, when other rows use
+        /// it too (and "all rows" is off), a new dummy copied from it that only this row is pointed at.
+        /// </summary>
+        private ThrowDummyEdits.Edit? EditForRow(ThrowRow r, Model model, int holder, short id, int others, ref ThrowDummyEdits.Edit? edit)
+        {
+            if (others == 0 || _editSharedDummy) return edit ??= _edits.Begin(model, holder, id);
+            if (_newDummyId <= 0 || _newDummyId > short.MaxValue)
+            {
+                Status($"No free dummy poly ID to copy {id} to; tick \"all rows\" to move {id} itself.", true);
+                return null;
+            }
+            var added = _edits.AddDummy(model, holder, id, (short)_newDummyId, r, out string? err);
+            if (added == null) { Status(err ?? "Could not add it.", true); return null; }
+            Status($"Row {r.Id} has its own dummy poly {_newDummyId} now (a copy of {id}; the other {others} row{(others == 1 ? "" : "s")} keep {id}). Not saved yet.");
+            _anchor = null;
+            if (_row?.Key == r.Key) _row = _edits.Row(_row); // held at the new dummy from the next drag frame on
+            return edit = added;
+        }
+
         /// <summary>
         /// The dummy poly the row holds the other character at: move / turn it (live in the viewport), copy it to a new
         /// dummy poly that only this row uses, and write both (chrbnd + ThrowParam row) to the mod folder.
@@ -279,8 +302,10 @@ namespace SoulsAiStudio.App
             var edit = _edits.Get(holder, id);
             var dummy = model != null ? ThrowDummyEdits.Dummy(model, id) : null;
 
-            int users = (_app.Bridge.ThrowRows(out _) ?? new List<ThrowRow>()).Select(_edits.Row)
-                .Count(x => HolderChr(x) == holder && HolderDummy(x) == id);
+            var sharing = (_app.Bridge.ThrowRows(out _) ?? new List<ThrowRow>()).Select(_edits.Row)
+                .Where(x => HolderChr(x) == holder && HolderDummy(x) == id).Select(x => x.Id).Distinct().ToList();
+            int users = sharing.Count;
+            int others = sharing.Count(x => x != r.Id);
             ImGui.Separator();
             ImGui.AlignTextToFramePadding();
             string bone = edit?.ParentBone ?? (dummy != null && model != null ? ThrowDummyEdits.ParentBoneName(model, dummy) : "?");
@@ -294,28 +319,41 @@ namespace SoulsAiStudio.App
                 return;
             }
 
+            if (_newDummyId < 0 || ThrowDummyEdits.Dummy(model, _newDummyId) != null)
+                _newDummyId = SoulsAiStudio.Core.Formats.Chr.ChrbndDummies.FreeId(model.DummyPolyMan.DummyPolyByRefID.Keys, Math.Max(id + 1, 900)) ?? -1;
+
+            // The fields belong to the row (not to the dummy): moving a dummy that other rows use copies it to a new one
+            // for this row first, so each throw keeps its own place (unless "all rows" is ticked).
+            ImGui.PushID("sas_held_" + r.Key);
             var placement = edit?.Placement ?? SoulsAiStudio.Core.Formats.Chr.DummyPlacement.Of(dummy);
             var pos = placement.Position;
             ImGui.SetNextItemWidth(260);
-            if (ImGui.DragFloat3("Position##sas_held_pos", ref pos, 0.002f, -50, 50, "%.3f"))
+            if (ImGui.DragFloat3("Position", ref pos, 0.002f, -50, 50, "%.3f") && EditForRow(r, model, holder, id, others, ref edit) is { } pe)
             {
-                edit ??= _edits.Begin(model, holder, id);
-                if (edit != null) { _edits.SetPosition(edit, pos); _edits.ApplyTo(model, holder); }
+                _edits.SetPosition(pe, pos);
+                _edits.ApplyTo(model, holder);
             }
             Tip("Where the dummy poly is, relative to its bone (meters). Drag, or Ctrl+click to type. The other character follows on the first frame.");
             ImGui.SameLine();
             var euler = edit?.Euler ?? default;
             ImGui.SetNextItemWidth(220);
-            if (ImGui.DragFloat3("Turn°##sas_held_rot", ref euler, 0.5f, -360, 360, "%.1f"))
+            if (ImGui.DragFloat3("Turn°", ref euler, 0.5f, -360, 360, "%.1f") && EditForRow(r, model, holder, id, others, ref edit) is { } re)
             {
-                edit ??= _edits.Begin(model, holder, id);
-                if (edit != null) { _edits.SetEuler(edit, euler); _edits.ApplyTo(model, holder); }
+                _edits.SetEuler(re, euler);
+                _edits.ApplyTo(model, holder);
             }
             Tip("Turns the dummy poly from where it was: yaw, pitch, roll in degrees. Only the yaw turns the other character (it stays upright).");
+            if (others > 0)
+            {
+                ImGui.SameLine();
+                ImGui.Checkbox($"All {users} rows", ref _editSharedDummy);
+                Tip(_editSharedDummy
+                    ? $"Moving it moves dummy poly {id} itself, for all {users} rows that use it."
+                    : $"Off: moving it first copies dummy poly {id} to a new one ({_newDummyId}) that only row {r.Id} uses, so the other {others} row{(others == 1 ? "" : "s")} keep{(others == 1 ? "s" : "")} theirs.");
+            }
+            ImGui.PopID();
 
             // a new dummy poly, so the other rows that use this one keep it
-            if (_newDummyId < 0 || ThrowDummyEdits.Dummy(model, _newDummyId) != null)
-                _newDummyId = SoulsAiStudio.Core.Formats.Chr.ChrbndDummies.FreeId(model.DummyPolyMan.DummyPolyByRefID.Keys, Math.Max(id + 1, 900)) ?? -1;
             ImGui.SetNextItemWidth(90);
             ImGui.InputInt("##sas_held_newid", ref _newDummyId, 0);
             Tip("ID of the new dummy poly (free on this character).");
@@ -403,6 +441,7 @@ namespace SoulsAiStudio.App
 
         private void Pick(ThrowRow r, int chr, bool onlyIfNotShown = false)
         {
+            if (_row?.Key != r.Key) { _heldStatus = null; _newDummyId = -1; } // the held-at line is about the new row
             _row = r;
             _chrOfRow = chr;
             _anchor = null; // placed again on the new row's first frame
