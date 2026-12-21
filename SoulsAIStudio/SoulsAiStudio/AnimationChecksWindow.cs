@@ -288,6 +288,7 @@ namespace SoulsAiStudio.App
                 ImGui.TextDisabled(Flag() is { } f
                     ? $"gravity off = TAE event {f.EventType}, FlagType {f.Value} (from TAE.Template.SDT.xml)"
                     : "no gravity flag in the TAE template: gravity is not checked");
+                Help();
                 if (_error != null) { ImGui.TextColored(Theme.Error, "Could not run the checks: " + _error); return focused; }
                 if (_fixStatus != null) ImGui.TextColored(Theme.Ok, _fixStatus);
                 if (_issues == null) return focused;
@@ -298,6 +299,65 @@ namespace SoulsAiStudio.App
             }
             finally { ImGui.End(); }
             return focused;
+        }
+
+        /// <summary>What each check looks for and why it matters: the help section and the Check-column tooltips.</summary>
+        private static (string Label, string Text) Describe(AnimIssueKind kind) => kind switch
+        {
+            AnimIssueKind.GravityNotDisabled => ("gravity",
+                "The root bone rises (a jump, a leap, a climb) but no TAE event turns gravity off.\n" +
+                "In game, gravity pulls the character back to the ground while the animation tries to lift it,\n" +
+                "so the jump looks flat or the character snaps down. Add the gravity-off event over the suggested frames."),
+            AnimIssueKind.GravityPartlyDisabled => ("gravity (part)",
+                "The root bone rises and gravity is off, but only over part of the climb.\n" +
+                "Outside that window the character is pulled down mid-air. Widen the gravity-off event to the suggested frames."),
+            AnimIssueKind.RisesWithoutTimeAct => ("no TAE",
+                "The root bone rises but the animation has no TAE entry at all, so nothing can turn gravity off\n" +
+                "(and no attack, sound or other event plays). Usually a new HKX whose TAE entry was not added yet."),
+            AnimIssueKind.EventsPastEnd => ("events past end",
+                "TAE events start after the clip's last frame. The game moves on when the clip ends,\n" +
+                "so those events never fire (an attack, SpEffect or cancel window silently missing).\n" +
+                "Common after Trim or Speed on the clip without retiming the TAE."),
+            AnimIssueKind.ClipTiming => ("timing",
+                "The clip's duration is not exactly (frames - 1) / fps as the game computes it — often one float bit off.\n" +
+                "Sekiro crashes (0xC0000005) on load or on entity hot reload with such a clip. Clips exported by other tools\n" +
+                "are the usual cause. Fix timing changes only those duration floats; the motion stays untouched."),
+            AnimIssueKind.ForeignEncoding => ("encoding",
+                "The clip was written by another tool with THREECOMP48 rotations and is not a vanilla clip.\n" +
+                "Clips like this crashed Sekiro on load or hot reload, while the same motion re-encoded did not.\n" +
+                "Re-encode stores it the way vanilla clips are (THREECOMP40, exact timing), within ~0.12° and ~1.5 mm.\n" +
+                "Vanilla clips that use THREECOMP48 are not flagged."),
+            _ => ("unused HKX",
+                "An HKX in the anibnd that no TAE entry uses and no animation imports.\n" +
+                "The game never plays it: dead weight in the file, or a TAE entry with a wrong ID. Informational only."),
+        };
+
+        private static readonly AnimIssueKind[] HelpOrder =
+        {
+            AnimIssueKind.ClipTiming, AnimIssueKind.ForeignEncoding, AnimIssueKind.GravityNotDisabled, AnimIssueKind.GravityPartlyDisabled,
+            AnimIssueKind.RisesWithoutTimeAct, AnimIssueKind.EventsPastEnd, AnimIssueKind.HkxWithoutTimeAct,
+        };
+
+        private static void Help()
+        {
+            if (!ImGui.CollapsingHeader("What is checked and why##sas_chk_help")) return;
+            ImGui.Indent();
+            ImGui.TextWrapped("Animation Checks looks for animation problems that the game does not report: some crash Sekiro "
+                              + "(red), others make an animation play wrong in game. It runs on the loaded character: TAE edits count "
+                              + "even before saving, HKX files are read from the anibnd. It also runs after each save and warns in a notification. "
+                              + "Fixes are one undo step (Ctrl+Shift+Z) and are written with Ctrl+S.");
+            ImGui.Spacing();
+            foreach (var kind in HelpOrder)
+            {
+                var (label, text) = Describe(kind);
+                ImGui.TextColored(kind is AnimIssueKind.ClipTiming or AnimIssueKind.ForeignEncoding or AnimIssueKind.GravityNotDisabled
+                    ? Theme.Error : kind == AnimIssueKind.HkxWithoutTimeAct ? Theme.Dim : Theme.Warn, label);
+                ImGui.Indent();
+                ImGui.TextWrapped(text.Replace("\n", " "));
+                ImGui.Unindent();
+            }
+            ImGui.Unindent();
+            ImGui.Separator();
         }
 
         private void Table()
@@ -329,6 +389,7 @@ namespace SoulsAiStudio.App
                         _ => ("unused HKX", Theme.Dim),
                     };
                     ImGui.TextColored(color, label);
+                    if (ImGui.IsItemHovered()) ImGui.SetTooltip(Describe(issue.Kind).Text);
                     ImGui.TableNextColumn();
                     if (issue.Kind == AnimIssueKind.ClipTiming)
                     {
