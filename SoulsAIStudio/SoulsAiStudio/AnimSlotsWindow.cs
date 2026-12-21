@@ -599,6 +599,7 @@ namespace SoulsAiStudio.App
                 ImGui.PushTextWrapPos(0);
                 foreach (var p in _hkxProblems) ImGui.TextColored(Theme.Warn, p.Replace("%", "%%"));
                 ImGui.PopTextWrapPos();
+                ImGui.TextDisabled("Re-encoded if another tool stored it with THREECOMP48; its duration is fixed if off (both crash Sekiro).");
                 ImGui.Unindent();
             }
             ImGui.Spacing();
@@ -746,6 +747,7 @@ namespace SoulsAiStudio.App
                 ImGui.TextColored(Theme.Warn, "Warnings above: it can still replace the motion, but check it plays correctly before saving.");
             ImGui.Spacing();
             ImGui.TextDisabled("The old HKX is first copied into the project's backups. Ctrl+S then backs up the anibnd before writing it. Undo: Edit > Undo [Global] Action.");
+            ImGui.TextDisabled("A clip another tool stored with THREECOMP48 is re-encoded, and a clip duration that is off is fixed (both crash Sekiro).");
         }
 
         private void BrowseReplaceHkx()
@@ -786,8 +788,9 @@ namespace SoulsAiStudio.App
                 Directory.CreateDirectory(dir);
                 string bak = Path.Combine(dir, $"{DateTime.Now:yyyyMMdd-HHmmss}-{AnimSlots.IdName(id)}.hkx");
                 Core.IO.AtomicFile.WriteAllBytes(bak, old);
-                AnimSlotsBridge.ApplyReplace(id, _repBytes!);
-                _app.Notify($"Replaced the HKX of {AnimSlots.IdName(id)}. Old file saved to {bak}. Not saved into the anibnd yet: Ctrl+S (it backs the anibnd up first).");
+                var bytes = _app.PrepareImportedHkx(_repBytes!, out string? note);
+                AnimSlotsBridge.ApplyReplace(id, bytes);
+                _app.Notify($"Replaced the HKX of {AnimSlots.IdName(id)}.{(note != null ? " " + note : "")} Old file saved to {bak}. Not saved into the anibnd yet: Ctrl+S (it backs the anibnd up first).");
             }
             catch (Exception ex) { _app.ReportError("Replace animation HKX", ex); }
             _snap = AnimSlotsBridge.Read();
@@ -798,8 +801,10 @@ namespace SoulsAiStudio.App
             try
             {
                 int? from = _source == 0 ? ParseId(_overrideFrom) : null;
-                AnimSlotsBridge.ApplyAdd(id, string.IsNullOrWhiteSpace(_label) ? AnimSlots.IdName(id) + ".hkt" : _label.Trim(), from, _source == 1 ? _hkxBytes : null);
-                _app.Notify($"Added {AnimSlots.IdName(id)}. Save with Ctrl+S.");
+                string? note = null;
+                byte[]? hkx = _source == 1 && _hkxBytes != null ? _app.PrepareImportedHkx(_hkxBytes, out note) : null;
+                AnimSlotsBridge.ApplyAdd(id, string.IsNullOrWhiteSpace(_label) ? AnimSlots.IdName(id) + ".hkt" : _label.Trim(), from, hkx);
+                _app.Notify($"Added {AnimSlots.IdName(id)}.{(note != null ? " " + note : "")} Save with Ctrl+S.");
                 if (_behEnabled && _behPlan is { Request: { } req } plan && plan.AnimationName == NewAnimBehaviorPlan.AnimationNameOf(id) && _app.Behavior.Locate() is { } loc)
                     _behApply = Task.Run(() =>
                     {

@@ -231,6 +231,43 @@ namespace SoulsAiStudio.App
             return status;
         }
 
+        /// <summary>
+        /// For an HKX coming from outside the anibnd (Replace / Add): when another tool stored it with THREECOMP48
+        /// rotations (and it isn't one of the game's own clips of this character) it is re-encoded, which also makes
+        /// its timing exact; otherwise a duration that is off is fixed. Returns the bytes to use (the input when
+        /// nothing was needed or the file can't be handled) and a note for the user, or null when nothing changed.
+        /// </summary>
+        public byte[] PrepareImported(byte[] bytes, out string? note)
+        {
+            note = null;
+            try
+            {
+                var src = AnimEditBridge.Source();
+                var health = ClipEncoding.Inspect(SekiroAnimSource.Game, bytes, src?.Compendium);
+                if (health.ThreeComp48Tracks > 0)
+                {
+                    var hash = SHA256.HashData(bytes);
+                    if (VanillaHashes()?.Values.Any(v => v.AsSpan().SequenceEqual(hash)) == true)
+                        return bytes; // the game's own clip: leave it as it is
+                    if (src?.ReadClip(bytes) is { } clip)
+                    {
+                        var written = src.WriteClip(clip, bytes, out _);
+                        note = $"Re-encoded: {health.ThreeComp48Tracks} track(s) were stored as THREECOMP48 by another tool (such clips crashed Sekiro)"
+                               + (health.Timing != null ? ", and its duration was off (now exact)." : ".");
+                        return written;
+                    }
+                    note = "This clip uses THREECOMP48 rotations from another tool (can crash Sekiro) but couldn't be decoded to re-encode it.";
+                }
+                if (health.Timing is { } t && ClipTiming.Fix(SekiroAnimSource.Game, bytes, src?.Compendium, out _, out _) is { } fixedBytes)
+                {
+                    note = (note != null ? note + " " : "") + $"Fixed timing: {t.Describe()}.";
+                    return fixedBytes;
+                }
+            }
+            catch (Exception ex) { note = "Couldn't check the clip's timing and encoding: " + ex.GetBaseException().Message; }
+            return bytes;
+        }
+
         private const string SaveUndoHint = "Ctrl+S saves the anibnd; Edit → Undo [Global] Action (Ctrl+Shift+Z) undoes.";
 
         private string? _fixStatus;

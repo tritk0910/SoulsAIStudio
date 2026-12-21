@@ -475,6 +475,9 @@ namespace SoulsAiStudio.App
         /// <summary>After an anibnd was written by the safe save: run the animation checks (notification only, never blocks).</summary>
         public void AfterAnibndSaved(string path) => _animChecks.AfterAnibndSaved(path);
 
+        /// <summary>An HKX from outside (Replace / Add): another tool's THREECOMP48 clip re-encoded, else its timing fixed.</summary>
+        public byte[] PrepareImportedHkx(byte[] bytes, out string? note) => _animChecks.PrepareImported(bytes, out note);
+
         /// <summary>Ctrl+F in the graph / Edit > Find: the Find Events window. False when no character is loaded (DSAS then does nothing).</summary>
         public bool OpenEventFinder()
         {
