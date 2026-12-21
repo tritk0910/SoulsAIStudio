@@ -7,6 +7,10 @@ using System.IO;
 using System.Linq;
 using DSAnimStudio;
 using ImGuiNET;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using SoulsAiStudio.Core.Anim;
+using SoulsAiStudio.Core.Anim.Editing;
 using SoulsAiStudio.Core.Anim.Viewer;
 
 namespace SoulsAiStudio.App
@@ -15,6 +19,10 @@ namespace SoulsAiStudio.App
     /// "Animation Checks": warnings about the loaded character's animations, the ones Smithbox lists before it writes
     /// clips: root motion that rises without the TAE turning gravity off, TAE events that start after the clip ends, and
     /// HKX clips no TAE entry uses. Run from the menu, and again when the anibnd is saved (a notification, never a block).
+    /// Also clips whose duration is a float bit off the exact (frames - 1) / fps (Sekiro crashes on them, on load or
+    /// on an in-game reload); those have a "Fix" button that patches the duration in place (one global undo step, Ctrl+S saves).
+    /// And clips another tool stored with THREECOMP48 rotations (not the game's own): "Re-encode" writes them again as
+    /// vanilla clips are (ClipEncoding).
     /// </summary>
     public sealed class AnimationChecksWindow
     {
@@ -23,6 +31,8 @@ namespace SoulsAiStudio.App
         private readonly SasApp _app;
         public bool IsOpen;
         private List<AnimIssue>? _issues;
+        // Clip check results per HKX byte array (the binder keeps the same array until the file is replaced).
+        private readonly ConditionalWeakTable<byte[], StrongBox<ClipHealth?>> _health = new();
         private string? _ranFor;
         private string? _error;
         private DateTime _ranAt;
@@ -80,6 +90,7 @@ namespace SoulsAiStudio.App
                     }
                 }
                 var issues = AnimationChecks.Check(inputs, Flag());
+                issues.AddRange(ClipIssues());
                 string? anibnd = _app.Bridge.LoadedAnibnd;
                 if (includeFile && anibnd != null && File.Exists(anibnd))
                     issues.AddRange(AnimationChecks.HkxWithoutTimeAct(anibnd));
@@ -95,6 +106,135 @@ namespace SoulsAiStudio.App
             }
         }
 
+        /// <summary>
+        /// Clips of the loaded anibnd (in memory) whose duration is not the exact one, and clips another tool stored
+        /// with THREECOMP48 rotations (vanilla clips, identical to the game's own file, are left out).
+        /// </summary>
+        private List<AnimIssue> ClipIssues()
+        {
+            var list = new List<AnimIssue>();
+            var compendium = AnimEditBridge.Source()?.Compendium;
+            var vanilla = VanillaHashes();
+            foreach (int id in AnimSlotsBridge.HkxIds())
+            {
+                if (AnimSlotsBridge.CurrentHkx(id) is not { } bytes) continue;
+                if (!_health.TryGetValue(bytes, out var box))
+                {
+                    ClipHealth? found;
+                    try { found = ClipEncoding.Inspect(SekiroAnimSource.Game, bytes, compendium); }
+                    catch (Exception) { found = null; } // a clip the reader can't load is neither
+                    box = new StrongBox<ClipHealth?>(found);
+                    _health.AddOrUpdate(bytes, box);
+                }
+                if (box.Value is not { } h) continue;
+                if (h.Timing is { } t)
+                    list.Add(new AnimIssue(id, AnimIssueKind.ClipTiming, t.Describe() + ". Sekiro can crash on this clip (on load or on an in-game reload)."));
+                if (h.ThreeComp48Tracks > 0 && !(vanilla?.TryGetValue(id, out var hash) == true && hash.AsSpan().SequenceEqual(SHA256.HashData(bytes))))
+                    list.Add(new AnimIssue(id, AnimIssueKind.ForeignEncoding,
+                        $"{h.ThreeComp48Tracks} track(s) stored as THREECOMP48 by another tool{(vanilla == null ? " (the game's anibnd wasn't found to compare)" : "")}. "
+                        + "Such clips crashed Sekiro on load or reload; Re-encode stores it as vanilla clips are (THREECOMP40, within ~0.12° and ~1.5 mm), exact timing included."));
+            }
+            return list;
+        }
+
+        /// <summary>SHA-256 of each HKX of the game's own copy of the loaded anibnd, by anim ID (cached), or null when it isn't found.</summary>
+        private Dictionary<int, byte[]>? VanillaHashes()
+        {
+            string? loaded = _app.Bridge.LoadedAnibnd;
+            string? gameDir = _app.Project?.GameDir ?? _app.Settings.LastGameDir;
+            if (loaded == null || string.IsNullOrWhiteSpace(gameDir)) return null;
+            string path = Path.Combine(gameDir, "chr", Path.GetFileName(loaded));
+            if (!File.Exists(path)) return null;
+            var stamp = File.GetLastWriteTimeUtc(path);
+            if (_vanillaFor == path && _vanillaStamp == stamp) return _vanilla;
+            _vanillaFor = path;
+            _vanillaStamp = stamp;
+            try
+            {
+                var bnd = SoulsFormats.BND4.Read(SoulsFormats.DCX.Decompress(path));
+                _vanilla = bnd.Files.Where(f => f.ID >= AnimSlots.HkxBinderBase)
+                    .GroupBy(f => f.ID - AnimSlots.HkxBinderBase)
+                    .ToDictionary(g => g.Key, g => SHA256.HashData(g.First().Bytes.ToArray()));
+            }
+            catch (Exception) { _vanilla = null; }
+            return _vanilla;
+        }
+
+        private Dictionary<int, byte[]>? _vanilla;
+        private string? _vanillaFor;
+        private DateTime _vanillaStamp;
+
+        /// <summary>Patches the duration of these clips (one undo step). Returns a status line.</summary>
+        private string FixTiming(IReadOnlyList<long> ids)
+        {
+            var compendium = AnimEditBridge.Source()?.Compendium;
+            var fixedFiles = new List<(int, byte[])>();
+            var failed = new List<string>();
+            int rewritten = 0;
+            foreach (long full in ids)
+            {
+                int id = (int)full;
+                string name = AnimationChecks.FormatId(full);
+                try
+                {
+                    if (AnimSlotsBridge.CurrentHkx(id) is not { } bytes) { failed.Add(name + " (no HKX)"); continue; }
+                    var result = ClipTiming.Fix(SekiroAnimSource.Game, bytes, compendium, out _, out bool rw);
+                    if (result == null) continue; // already exact
+                    if (rw) rewritten++;
+                    fixedFiles.Add((id, result));
+                }
+                catch (Exception ex) { failed.Add($"{name} ({ex.GetBaseException().Message})"); }
+            }
+            if (fixedFiles.Count > 0)
+            {
+                string what = fixedFiles.Count == 1 ? AnimationChecks.FormatId(fixedFiles[0].Item1) : $"{fixedFiles.Count} clips";
+                AnimSlotsBridge.ApplyReplaceMany(fixedFiles, $"Fix timing of {what}");
+                var done = fixedFiles.Select(f => (long)f.Item1).ToHashSet();
+                _issues?.RemoveAll(i => i.Kind == AnimIssueKind.ClipTiming && done.Contains(i.AnimId));
+            }
+            string status = fixedFiles.Count == 0 ? "Nothing to fix." : $"Fixed the timing of {fixedFiles.Count} clip(s): {SaveUndoHint}";
+            if (rewritten > 0) status += $" {rewritten} had to be written out again (fields not found for certain).";
+            if (failed.Count > 0) status += " Could not fix: " + string.Join(", ", failed);
+            return status;
+        }
+
+        /// <summary>
+        /// Decodes these clips and writes them again with this app's encoder (THREECOMP40 rotations and exact timing,
+        /// as vanilla clips), one undo step. The rest of each HKX (binding, annotations, root motion) is kept.
+        /// </summary>
+        private string ReEncode(IReadOnlyList<long> ids)
+        {
+            if (AnimEditBridge.Source() is not { } src) return "Can't read the character's skeleton: nothing re-encoded.";
+            var files = new List<(int, byte[])>();
+            var failed = new List<string>();
+            foreach (long full in ids)
+            {
+                int id = (int)full;
+                string name = AnimationChecks.FormatId(full);
+                try
+                {
+                    if (AnimSlotsBridge.CurrentHkx(id) is not { } bytes) { failed.Add(name + " (no HKX)"); continue; }
+                    if (src.ReadClip(bytes) is not { } clip) { failed.Add(name + " (can't decode)"); continue; }
+                    files.Add((id, src.WriteClip(clip, bytes, out _)));
+                }
+                catch (Exception ex) { failed.Add($"{name} ({ex.GetBaseException().Message})"); }
+            }
+            if (files.Count > 0)
+            {
+                string what = files.Count == 1 ? AnimationChecks.FormatId(files[0].Item1) : $"{files.Count} clips";
+                AnimSlotsBridge.ApplyReplaceMany(files, $"Re-encode {what}");
+                var done = files.Select(f => (long)f.Item1).ToHashSet();
+                _issues?.RemoveAll(i => i.Kind is AnimIssueKind.ForeignEncoding or AnimIssueKind.ClipTiming && done.Contains(i.AnimId));
+            }
+            string status = files.Count == 0 ? "Nothing re-encoded." : $"Re-encoded {files.Count} clip(s): {SaveUndoHint}";
+            if (failed.Count > 0) status += " Could not re-encode: " + string.Join(", ", failed);
+            return status;
+        }
+
+        private const string SaveUndoHint = "Ctrl+S saves the anibnd; Edit → Undo [Global] Action (Ctrl+Shift+Z) undoes.";
+
+        private string? _fixStatus;
+
         /// <summary>After the anibnd was saved: warn (notification) when the saved animations have issues. Never blocks the save.</summary>
         public void AfterAnibndSaved(string path)
         {
@@ -103,7 +243,12 @@ namespace SoulsAiStudio.App
                 var issues = Run(includeFile: false);
                 if (issues is not { Count: > 0 }) return;
                 int anims = issues.Select(i => i.AnimId).Distinct().Count();
-                _app.Notify($"Saved {Path.GetFileName(path)}. Animation checks: {issues.Count} warning(s) in {anims} animation(s) — Souls AI → Animation Checks.");
+                int timing = issues.Count(i => i.Kind == AnimIssueKind.ClipTiming);
+                int encoding = issues.Count(i => i.Kind == AnimIssueKind.ForeignEncoding);
+                _app.Notify($"Saved {Path.GetFileName(path)}. Animation checks: {issues.Count} warning(s) in {anims} animation(s)"
+                            + (timing > 0 ? $", {timing} clip(s) with a duration that can crash the game (Fix timing)" : "")
+                            + (encoding > 0 ? $", {encoding} clip(s) another tool encoded that can crash the game (Re-encode)" : "")
+                            + " — Souls AI → Animation Checks.");
             }
             catch (Exception) { } // a check must never break saving
         }
@@ -122,12 +267,29 @@ namespace SoulsAiStudio.App
                 if (!visible) return false;
                 focused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
                 if (_app.Bridge.ViewerModel() == null) { ImGui.TextDisabled("Load a character first."); return focused; }
-                if (ImGui.Button("Check again")) Run(includeFile: true);
+                if (ImGui.Button("Check again")) { _fixStatus = null; Run(includeFile: true); }
+                if (_issues != null && _ranFor == _app.Bridge.LoadedAnibnd && _issues.Count(i => i.Kind == AnimIssueKind.ClipTiming) is var nTiming and > 0)
+                {
+                    ImGui.SameLine();
+                    if (ImGui.Button($"Fix timing of all ({nTiming})"))
+                        _fixStatus = FixTiming(_issues.Where(i => i.Kind == AnimIssueKind.ClipTiming).Select(i => i.AnimId).ToList());
+                    if (ImGui.IsItemHovered())
+                        ImGui.SetTooltip("Sets each clip's duration (and its root motion's) to the exact (frames - 1) / fps.\nOnly those floats change; the animation is not re-encoded. One undo step (Ctrl+Shift+Z); Ctrl+S saves.");
+                }
+                if (_issues != null && _ranFor == _app.Bridge.LoadedAnibnd && _issues.Count(i => i.Kind == AnimIssueKind.ForeignEncoding) is var nEnc and > 0)
+                {
+                    ImGui.SameLine();
+                    if (ImGui.Button($"Re-encode all ({nEnc})"))
+                        _fixStatus = ReEncode(_issues.Where(i => i.Kind == AnimIssueKind.ForeignEncoding).Select(i => i.AnimId).ToList());
+                    if (ImGui.IsItemHovered())
+                        ImGui.SetTooltip("Decodes each clip and writes it again as vanilla clips are stored (THREECOMP40 rotations, exact timing).\nThe motion stays within ~0.12° and ~1.5 mm; binding, annotations and root motion are kept.\nOne undo step (Ctrl+Shift+Z); Ctrl+S saves. Long clips take a moment.");
+                }
                 ImGui.SameLine();
                 ImGui.TextDisabled(Flag() is { } f
                     ? $"gravity off = TAE event {f.EventType}, FlagType {f.Value} (from TAE.Template.SDT.xml)"
                     : "no gravity flag in the TAE template: gravity is not checked");
                 if (_error != null) { ImGui.TextColored(Theme.Error, "Could not run the checks: " + _error); return focused; }
+                if (_fixStatus != null) ImGui.TextColored(Theme.Ok, _fixStatus);
                 if (_issues == null) return focused;
                 if (_ranFor != _app.Bridge.LoadedAnibnd) { ImGui.TextColored(Theme.Warn, "Another character is loaded: check again."); return focused; }
                 if (_issues.Count == 0) { ImGui.TextColored(Theme.Ok, $"No warnings ({_ranAt:HH:mm:ss})."); return focused; }
@@ -154,7 +316,7 @@ namespace SoulsAiStudio.App
                     var issue = _issues[i];
                     ImGui.TableNextRow();
                     ImGui.TableNextColumn();
-                    if (ImGui.Selectable($"{AnimationChecks.FormatId(issue.AnimId)}##sas_chk{i}", false, ImGuiSelectableFlags.SpanAllColumns)) Select(issue.AnimId);
+                    if (ImGui.Selectable($"{AnimationChecks.FormatId(issue.AnimId)}##sas_chk{i}", false, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap)) Select(issue.AnimId);
                     ImGui.TableNextColumn();
                     var (label, color) = issue.Kind switch
                     {
@@ -162,10 +324,30 @@ namespace SoulsAiStudio.App
                         AnimIssueKind.GravityPartlyDisabled => ("gravity (part)", Theme.Warn),
                         AnimIssueKind.RisesWithoutTimeAct => ("no TAE", Theme.Warn),
                         AnimIssueKind.EventsPastEnd => ("events past end", Theme.Warn),
+                        AnimIssueKind.ClipTiming => ("timing", Theme.Error),
+                        AnimIssueKind.ForeignEncoding => ("encoding", Theme.Error),
                         _ => ("unused HKX", Theme.Dim),
                     };
                     ImGui.TextColored(color, label);
                     ImGui.TableNextColumn();
+                    if (issue.Kind == AnimIssueKind.ClipTiming)
+                    {
+                        if (ImGui.SmallButton($"Fix timing##sas_fixt{i}"))
+                        {
+                            _fixStatus = FixTiming(new[] { issue.AnimId });
+                            break; // the list changed
+                        }
+                        ImGui.SameLine();
+                    }
+                    else if (issue.Kind == AnimIssueKind.ForeignEncoding)
+                    {
+                        if (ImGui.SmallButton($"Re-encode##sas_reenc{i}"))
+                        {
+                            _fixStatus = ReEncode(new[] { issue.AnimId });
+                            break; // the list changed
+                        }
+                        ImGui.SameLine();
+                    }
                     ImGui.TextUnformatted(issue.Message);
                 }
             }

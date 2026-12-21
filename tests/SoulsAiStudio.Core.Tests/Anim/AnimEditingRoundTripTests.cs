@@ -141,4 +141,107 @@ public class AnimEditingRoundTripTests(ITestOutputHelper output)
         Assert.Equal(slow.Duration, back.Duration, 3);
         Assert.Equal(clip.Duration * 2, back.Duration, 1);
     }
+
+    private static Havok.hk2016.hkaSplineCompressedAnimation Spline(SekiroAnimSource src, byte[] hkx) =>
+        Havok.Files.HavokFile.Read(hkx, HavokAnimationReader.ProfileOf(ProjectType.SDT), src.Compendium)
+            .Objects.OfType<Havok.hk2016.hkaSplineCompressedAnimation>().Single();
+
+    [Fact]
+    public void ClipTiming_MatchesGameValues()
+    {
+        // (frames - 1) x float frame duration lands one bit high here (3.0000002); the game has 3 and crashes on more
+        Assert.Equal(3.0000002f, 90 * (1f / 30f));
+        Assert.Equal(3f, ClipTiming.Span(90, 1f / 30f));
+        Assert.Equal(8.5f, ClipTiming.Span(255, 1f / 30f));
+        Assert.Equal(0.11764706f, ClipTiming.InverseSpan(255, 1f / 30f));
+        Assert.Equal(1f / 30f, ClipTiming.FrameDuration(0.03333333f));
+        Assert.Equal(6.6f, ClipTiming.Span(396, 0.016666666f));
+        Assert.Equal(1f / 60f, ClipTiming.FrameDuration(0.016666668f));
+    }
+
+    [RequiresSekiroInstallFact]
+    public void ClipTiming_ReproducesEveryVanillaDuration()
+    {
+        foreach (var chr in new[] { "c5060", "c5400" })
+        {
+            var bnd = Anibnd(chr);
+            var src = SekiroAnimSource.FromBinder(bnd);
+            foreach (var f in bnd.Files.Where(f => f.Name.EndsWith(".hkx") && !f.Name.EndsWith("skeleton.hkx")))
+            {
+                var a = Spline(src, f.Bytes);
+                Assert.True(a.m_duration == ClipTiming.Span(a.m_numFrames - 1, a.m_frameDuration),
+                    $"{chr} {Path.GetFileName(f.Name)}: {a.m_duration:R} vs {ClipTiming.Span(a.m_numFrames - 1, a.m_frameDuration):R}");
+            }
+        }
+    }
+
+    [RequiresSekiroInstallFact]
+    public void Write_KeepsTheGamesExactTimes()
+    {
+        // c7400 a000_003000: 91 frames, 3 s. Written with a float product it became 3.0000002 and Sekiro crashed
+        // loading the chr (and on in-game reload).
+        var bnd = Anibnd("c7400");
+        var src = SekiroAnimSource.FromBinder(bnd);
+        byte[] original = ClipFile(bnd, 3000);
+        var before = Spline(src, original);
+        var after = Spline(src, src.WriteClip(src.ReadClip(original)!, original, out _));
+
+        Assert.Equal(before.m_numFrames, after.m_numFrames);
+        Assert.True(before.m_duration == after.m_duration, $"duration {before.m_duration:R} -> {after.m_duration:R}");
+        Assert.Equal(1f / 30f, after.m_frameDuration);
+        Assert.Equal(ClipTiming.Span(after.m_maxFramesPerBlock - 1, after.m_frameDuration), after.m_blockDuration);
+        var refFrame = Havok.Files.HavokFile.Read(src.WriteClip(src.ReadClip(original)!, original, out _),
+            HavokAnimationReader.ProfileOf(ProjectType.SDT), src.Compendium).Objects
+            .OfType<Havok.hk2016.hkaDefaultAnimatedReferenceFrame>().Single();
+        Assert.True(refFrame.m_duration == before.m_duration, $"root motion duration {refFrame.m_duration:R}");
+    }
+
+    [RequiresSekiroInstallFact]
+    public void ClipTimingFix_PatchesOnlyTheDurationFloats()
+    {
+        var bnd = Anibnd("c7400");
+        var src = SekiroAnimSource.FromBinder(bnd);
+        byte[] original = ClipFile(bnd, 3000);
+        Assert.Null(ClipTiming.Check(ProjectType.SDT, original, src.Compendium));
+        Assert.Null(ClipTiming.Fix(ProjectType.SDT, original, src.Compendium, out _, out _));
+
+        // What the old writer produced: 3.0000002 for 3 s, on the animation and on its root motion.
+        var doc = Havok.Files.HavokFile.Read(original, HavokAnimationReader.ProfileOf(ProjectType.SDT), src.Compendium);
+        doc.Objects.OfType<Havok.hk2016.hkaSplineCompressedAnimation>().Single().m_duration = 90 * (1f / 30f);
+        doc.Objects.OfType<Havok.hk2016.hkaDefaultAnimatedReferenceFrame>().Single().m_duration = 90 * (1f / 30f);
+        byte[] broken = Havok.Files.HavokFile.Write(doc);
+
+        var issue = ClipTiming.Check(ProjectType.SDT, broken, src.Compendium);
+        Assert.NotNull(issue);
+        Assert.Equal(3f, issue!.Expected);
+        Assert.Equal(3.0000002f, issue.Duration);
+
+        byte[]? repaired = ClipTiming.Fix(ProjectType.SDT, broken, src.Compendium, out _, out bool rewritten);
+        Assert.NotNull(repaired);
+        Assert.False(rewritten);
+        Assert.Equal(broken.Length, repaired!.Length);
+        int changed = Enumerable.Range(0, broken.Length).Count(i => broken[i] != repaired[i]);
+        Assert.InRange(changed, 1, 8); // two floats, nothing else
+        Assert.Null(ClipTiming.Check(ProjectType.SDT, repaired, src.Compendium));
+    }
+
+    [RequiresSekiroInstallFact]
+    public void ClipEncoding_FindsThreeComp48_AndReEncodingRemovesIt()
+    {
+        // c5400 a000_003011 is one of the few vanilla clips stored as THREECOMP48; c7400 a000_003000 is THREECOMP40
+        var bnd = Anibnd("c5400");
+        var src = SekiroAnimSource.FromBinder(bnd);
+        byte[] original = ClipFile(bnd, 3011);
+        var health = ClipEncoding.Inspect(ProjectType.SDT, original, src.Compendium);
+        Assert.True(health.ThreeComp48Tracks > 0);
+        Assert.Null(health.Timing);
+
+        byte[] reEncoded = src.WriteClip(src.ReadClip(original)!, original, out _);
+        var after = ClipEncoding.Inspect(ProjectType.SDT, reEncoded, src.Compendium);
+        Assert.Equal(0, after.ThreeComp48Tracks);
+        Assert.Null(after.Timing);
+
+        var c7400 = Anibnd("c7400");
+        Assert.Equal(0, ClipEncoding.Inspect(ProjectType.SDT, ClipFile(c7400, 3000), SekiroAnimSource.FromBinder(c7400).Compendium).ThreeComp48Tracks);
+    }
 }

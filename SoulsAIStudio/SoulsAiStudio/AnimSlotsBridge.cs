@@ -231,6 +231,12 @@ namespace SoulsAiStudio.App
         /// <summary>The loaded anibnd's binder object (changes when DSAS loads another file), for caches keyed on it.</summary>
         public static object? BinderIdentity => Tae is { } t ? Binder(t) : null;
 
+        /// <summary>IDs of the HKX files the loaded anibnd holds (in memory, unsaved replacements included).</summary>
+        public static List<int> HkxIds() =>
+            Tae is { } t && Binder(t) is { } b
+                ? b.Files.Where(f => f.ID >= AnimSlots.HkxBinderBase).Select(f => f.ID - AnimSlots.HkxBinderBase).ToList()
+                : new List<int>();
+
         /// <summary>The HKX file bytes the anibnd holds for <paramref name="id"/>, or null when it has none of its own.</summary>
         public static byte[]? CurrentHkx(int id) =>
             Tae is { } t && Binder(t)?.Files.FirstOrDefault(f => f.ID == AnimSlots.HkxBinderId(id)) is { } f ? f.Bytes : null;
@@ -254,6 +260,32 @@ namespace SoulsAiStudio.App
                 doAction: () => { SetHkx(tae, id, bytes); taeEdit?.Invoke(tae.Proj); AfterChange(tae, selectAfter ?? id); ReselectLater(tae, selectAfter ?? id); },
                 undoAction: () => { SetHkx(tae, id, old); ReselectLater(tae, selectAfter ?? id); },
                 actionDescription: description ?? $"Replace HKX of {AnimSlots.IdName(id)}",
+                registAction: a => action = a);
+            return new SwapHandle(tae, action!, AnimUndoTops(tae));
+        }
+
+        /// <summary>Like <see cref="ApplyReplace"/> for several HKX files at once: one DSAS global undo step.</summary>
+        public static SwapHandle ApplyReplaceMany(IReadOnlyList<(int Id, byte[] Bytes)> files, string description)
+        {
+            var tae = Tae ?? throw new InvalidOperationException("No character loaded.");
+            var binder = Binder(tae) ?? throw new InvalidOperationException("Can't access the anibnd's files.");
+            var olds = files.Select(x => (x.Id, Old: (binder.Files.FirstOrDefault(f => f.ID == AnimSlots.HkxBinderId(x.Id))
+                        ?? throw new InvalidOperationException($"{AnimSlots.IdName(x.Id)} has no HKX file of its own in this anibnd.")).Bytes))
+                .ToList();
+            int? sel = tae.SelectedAnim is { IS_DUMMY_ANIM: false } s ? s.SplitID.GetFullID(tae.Proj) : null;
+            TaeUndoableAction? action = null;
+            tae.GlobalUndoMan.NewAction(
+                doAction: () =>
+                {
+                    foreach (var (id, bytes) in files) SetHkx(tae, id, bytes);
+                    if (sel is int a) { AfterChange(tae, a); ReselectLater(tae, a); }
+                },
+                undoAction: () =>
+                {
+                    foreach (var (id, old) in olds) SetHkx(tae, id, old);
+                    if (sel is int a) ReselectLater(tae, a);
+                },
+                actionDescription: description,
                 registAction: a => action = a);
             return new SwapHandle(tae, action!, AnimUndoTops(tae));
         }

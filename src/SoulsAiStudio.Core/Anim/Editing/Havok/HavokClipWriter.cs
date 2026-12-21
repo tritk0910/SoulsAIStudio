@@ -1,6 +1,6 @@
 // Ported from Smithbox 3.0.0, src/Smithbox.Program/Utilities/Havok/HavokClipWriter.cs
 // (https://github.com/vawser/Smithbox, Copyright (C) 2025-2026 Vawser and Smithbox contributors, GPLv3; see THIRD_PARTY.md).
-// Changes: namespace, Smithbox UI/renderer/project types replaced for Souls AI Studio.
+// Changes: namespace, Smithbox UI/renderer/project types replaced for Souls AI Studio; clip times computed by ClipTiming (game-exact).
 #nullable enable
 using Havok;
 using Havok.Shared;
@@ -134,7 +134,7 @@ public static class HavokClipWriter
 
         container.ReplaceAnimation(binding, new HavokInterleavedContent
         {
-            Duration = (frameCount - 1) * frameDuration,
+            Duration = ClipTiming.Span(frameCount - 1, frameDuration),
             TransformTrackCount = trackCount,
             FloatTrackCount = floatCount,
             Transforms = transforms,

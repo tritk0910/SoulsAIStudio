@@ -113,7 +113,7 @@ public static class GravityCheck
     }
 }
 
-public enum AnimIssueKind { GravityNotDisabled, GravityPartlyDisabled, RisesWithoutTimeAct, EventsPastEnd, HkxWithoutTimeAct }
+public enum AnimIssueKind { GravityNotDisabled, GravityPartlyDisabled, RisesWithoutTimeAct, EventsPastEnd, HkxWithoutTimeAct, ClipTiming, ForeignEncoding }
 
 /// <summary>One warning about an animation. <paramref name="AnimId"/>: full ID (category × 1,000,000 + sub ID).</summary>
 public sealed record AnimIssue(long AnimId, AnimIssueKind Kind, string Message);

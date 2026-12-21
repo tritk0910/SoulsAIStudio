@@ -1,6 +1,6 @@
 // Ported from Smithbox 3.0.0, src/Smithbox.Program/Utilities/Havok/SplineCompressedEncoder.cs
 // (https://github.com/vawser/Smithbox, Copyright (C) 2025-2026 Vawser and Smithbox contributors, GPLv3; see THIRD_PARTY.md).
-// Changes: namespace, Smithbox UI/renderer/project types replaced for Souls AI Studio.
+// Changes: namespace, Smithbox UI/renderer/project types replaced for Souls AI Studio; clip times computed by ClipTiming (game-exact).
 #nullable enable
 using System;
 using System.Collections.Generic;
@@ -205,10 +205,11 @@ public static class SplineCompressedEncoder
             FrameCount = frameCount,
             BlockCount = blockCount,
             MaxFramesPerBlock = maxFramesPerBlock,
-            FrameDuration = frameDuration,
-            Duration = (frameCount - 1) * frameDuration,
-            BlockDuration = span * frameDuration,
-            BlockInverseDuration = span * frameDuration > 0 ? 1 / (span * frameDuration) : 0
+            // As the game's clips have them; a float product can come out one bit long and crash the game (ClipTiming)
+            FrameDuration = ClipTiming.FrameDuration(frameDuration),
+            Duration = ClipTiming.Span(frameCount - 1, frameDuration),
+            BlockDuration = ClipTiming.Span(span, frameDuration),
+            BlockInverseDuration = ClipTiming.InverseSpan(span, frameDuration)
         };
 
         for (var b = 0; b < blockCount; b++)
