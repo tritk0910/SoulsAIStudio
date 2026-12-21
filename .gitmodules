@@ -1,3 +1,4 @@
 [submodule "SoulsAssetPipeline"]
 	path = SoulsAssetPipeline
-	url = https://github.com/Meowmaritus/SoulsAssetPipeline
+	url = https://github.com/tritk0910/SoulsAssetPipeline
+	branch = sas/main

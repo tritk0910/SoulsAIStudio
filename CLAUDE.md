@@ -389,7 +389,7 @@ Nguyên tắc:
   - Luabnd: unpack → repack theo `_witchy-bnd4.xml` → so sánh nội dung file con giống bản gốc.
 
 ## 8. Repo, build / run
-- Repo này là clone của `https://github.com/Meowmaritus/DSAnimStudio` (remote `upstream`), làm việc trên branch **`sas/main`**. Submodule `SoulsAssetPipeline` (SoulsFormats, Havoc) đã init. Submodule `MeowDSIO` không dùng.
+- Repo này là clone của `https://github.com/Meowmaritus/DSAnimStudio` (remote `upstream`), làm việc trên branch **`sas/main`**. Submodule `SoulsAssetPipeline` (SoulsFormats, Havoc) trỏ về **fork `tritk0910/SoulsAssetPipeline`, branch `sas/main`** (remote `upstream` = Meowmaritus); sửa SoulsFormats thì commit + push trong submodule trước, rồi commit con trỏ submodule ở repo chính. Sửa trong submodule đánh dấu `// [SAS]`. Submodule `MeowDSIO` không dùng.
 - App/project đã đổi tên: thư mục `SoulsAIStudio/` (trước là `DSAnimStudioNETCore/`), `SoulsAIStudio/SoulsAIStudio.csproj`, `SoulsAIStudio.sln`, exe `Souls AI Studio.exe`, icon `SoulsAIStudio/SoulsAIStudio_Icon.ico`. **Namespace C# của code DSAS vẫn là `DSAnimStudio`** (đổi namespace = sửa hàng nghìn file, phá merge upstream).
 - **License: GPLv3** (theo DSAS) → toàn bộ fork là GPLv3.
 - DSAS app: `SoulsAIStudio/` (net9.0-windows7.0). Code mới: `src/SoulsAiStudio.Core` (net9.0), test: `tests/SoulsAiStudio.Core.Tests` (xUnit). Cả hai nằm trong solution folder `SoulsAiStudio` của `SoulsAIStudio.sln`.
