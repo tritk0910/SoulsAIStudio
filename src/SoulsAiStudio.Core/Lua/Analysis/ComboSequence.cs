@@ -6,7 +6,24 @@ namespace SoulsAiStudio.Core.Lua.Analysis;
 public abstract record ComboNode(int Line);
 
 /// <summary><c>:AddSubGoal(GOAL_X, time, animId, ...)</c> with a literal anim id.</summary>
-public sealed record ComboStep(int Line, int AnimId, string GoalType) : ComboNode(Line);
+public sealed record ComboStep(int Line, int AnimId, string GoalType) : ComboNode(Line)
+{
+    /// <summary>
+    /// GOAL_COMMON_EndureAttack: queued after an anim, it takes over at that anim's JumpTable 122 window (Sekiro, tested in
+    /// game) instead of "ComboAttack Queued" (23).
+    /// </summary>
+    public bool IsEndureAttack => GoalType.EndsWith("EndureAttack", StringComparison.Ordinal);
+
+    /// <summary>GOAL_COMMON_AttackImmediateAction: added by a SpEffect interrupt, it cuts the current anim right away.</summary>
+    public bool IsImmediateAction => GoalType.EndsWith("AttackImmediateAction", StringComparison.Ordinal);
+
+    /// <summary>
+    /// When this is the first anim a SpEffect interrupt adds, where the current anim ends (Sekiro, tested in game): -1 =
+    /// right at the SpEffect (AttackImmediateAction); 122 = the first JumpTable 122 window from the SpEffect on
+    /// (EndureAttack); 23 = the first "ComboAttack Queued" window from the SpEffect on (ComboRepeat and the others).
+    /// </summary>
+    public int InterruptCutFlag => IsImmediateAction ? -1 : IsEndureAttack ? Combo.ComboScript.EndureAttackFlag : Combo.ComboScript.EnemyComboAtkFlag;
+}
 
 /// <summary>Clears the queued subgoals (<c>:ClearSubGoal()</c>) — later steps replace earlier ones.</summary>
 public sealed record ComboClear(int Line) : ComboNode(Line);

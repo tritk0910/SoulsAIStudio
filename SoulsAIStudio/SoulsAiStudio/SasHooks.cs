@@ -527,6 +527,13 @@ namespace SoulsAiStudio.App
             catch (Exception ex) { App.ReportError("Menu error", ex); }
         }
 
+        /// <summary>DSAS's menu bar: our File menu (project, save, animation files, options). False = build DSAS's own.</summary>
+        public static bool BuildFileMenu(ref bool anyItemFocused, ref bool isAnyMenuExpanded)
+        {
+            try { return App.BuildFileMenu(ref anyItemFocused, ref isAnyMenuExpanded); }
+            catch (Exception ex) { App.ReportError("Menu error", ex); return true; }
+        }
+
         /// <summary>Called from DSAS's menu bar after "Window": the DSAS 4.9.9 "FMOD Sound" menu (dropped in 5.0).</summary>
         public static void FmodSoundMenu(ref bool isAnyMenuExpanded)
         {

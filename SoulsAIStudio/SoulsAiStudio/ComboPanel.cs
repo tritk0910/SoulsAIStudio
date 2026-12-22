@@ -239,7 +239,7 @@ namespace SoulsAiStudio.App
             if (CurrentWeightTable() is { } wt) { DrawWeightTable(wt); return; }
 
             string spKey = _app.Bridge.LoadedAnibnd + "|" + _app.ActiveAnimCategory; // the cache holds Lua ids: reset when the category changes
-            if (_spEventsAnibnd != spKey) { _spEvents.Clear(); _behaviorSp.Clear(); _queuedFrames.Clear(); _stats = null; _spEventsAnibnd = spKey; }
+            if (_spEventsAnibnd != spKey) { _spEvents.Clear(); _behaviorSp.Clear(); _queuedFrames.Clear(); _endureFrames.Clear(); _stats = null; _spEventsAnibnd = spKey; }
             var path = BuildPath(_nodes, 0);
             bool loaded = _app.Bridge.LoadedAnibnd != null;
             if (!loaded) ImGui.TextColored(Theme.Warn, "Load the character first (Project panel → Load model & anims, or click a character).");
@@ -265,8 +265,10 @@ namespace SoulsAiStudio.App
             if (ImGui.Button("→ Manual") && path.Count > 0)
             {
                 string from = _start != null ? $"Goal.Interrupt SpEffect {_app.SpEffectText(_start.SpEffectId)} (line {_start.Line + 1})" : $"Goal.{_goal!.Name} (line {_goal.Line + 1})";
-                _manual.SetText($"# From Lua: {from}\n" + ComboScript.Format(path.Select(p =>
-                    (_app.TaeAnimId(p.Step.AnimId), p.SpEffectId is int sp ? new ComboCut(-1, sp, p.Cut != p.SpStart ? p.Cut : null) : ComboCut.ComboAttackQueued)).ToList()));
+                _manual.SetText($"# From Lua: {from}\n" + ComboScript.Format(path.Select((p, i) =>
+                    (_app.TaeAnimId(p.Step.AnimId), p.SpEffectId is int sp ? new ComboCut(ThenFlag(p) ?? -1, sp, p.Cut != p.SpStart ? p.Cut : null)
+                        : i + 1 < path.Count && path[i + 1].Step.IsEndureAttack ? new ComboCut(ComboScript.EndureAttackFlag)
+                        : ComboCut.ComboAttackQueued)).ToList()));
                 _selectManual = true;
             }
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Copy this path (with its SpEffect interrupts) into the Manual tab as a combo script to edit");
@@ -274,7 +276,7 @@ namespace SoulsAiStudio.App
             ImGui.TextDisabled(path.Count == 0 ? "no anims in this path"
                 : string.Join(" → ", path.Select(p => p.Cut != null ? p.Step.AnimId + " (SpEffect cut)" : p.Step.AnimId.ToString())));
             ImGui.PopTextWrapPos();
-            if (ComboTimelineBar.EarlyCancelToggle(_app)) { _queuedFrames.Clear(); _stats = null; _plan = null; } // cut frames changed
+            if (ComboTimelineBar.EarlyCancelToggle(_app)) { _queuedFrames.Clear(); _endureFrames.Clear(); _stats = null; _plan = null; } // cut frames changed
 
             DrawStatistics();
             ComputeHasNext();
@@ -320,7 +322,7 @@ namespace SoulsAiStudio.App
 
         /// <summary>Simulator over this panel's candidates and the loaded TAE (lookups memoized for its lifetime).</summary>
         private ComboSimulator NewSimulator() =>
-            new(_handlers, Candidates, QueuedFrame, MaxInterruptDepth) { AttacksHit = _attacksHit };
+            new(_handlers, Candidates, QueuedFrame, MaxInterruptDepth, EndureFrame) { AttacksHit = _attacksHit };
 
         /// <summary>
         /// Random path, simulated top-down like the game (<see cref="ComboSimulator"/>): the goal's branches are rolled when
@@ -406,8 +408,22 @@ namespace SoulsAiStudio.App
             return q;
         }
 
-        /// <summary>Steps (line, level) followed by another anim on the current path: their SpEffects after ComboAttack Queued never fire.</summary>
-        private readonly HashSet<(int Line, int Level)> _hasNext = new();
+        /// <summary>Where a queued EndureAttack takes over: the anim's JumpTable 122 window after its hit (only found frames are cached).</summary>
+        private float? EndureFrame(int animId)
+        {
+            if (_endureFrames.TryGetValue(animId, out float f)) return f;
+            var q = _app.Bridge.GetEndureQueuedFrame(_app.TaeAnimId(animId));
+            if (q is float v) _endureFrames[animId] = v;
+            return q;
+        }
+
+        private readonly Dictionary<int, float> _endureFrames = new();
+
+        /// <summary>
+        /// Steps (line, level) followed by another anim on the current path → that next step: their SpEffects after the
+        /// hand-over (ComboAttack Queued, or JumpTable 122 for an EndureAttack) never fire.
+        /// </summary>
+        private readonly Dictionary<(int Line, int Level), ComboStep> _hasNext = new();
 
         private void ComputeHasNext()
         {
@@ -418,7 +434,7 @@ namespace SoulsAiStudio.App
                 var steps = ComboSequence.Flatten(nodes, Arms(level));
                 for (int i = 0; i < steps.Count; i++)
                 {
-                    if (i < steps.Count - 1) _hasNext.Add((steps[i].Line, level));
+                    if (i < steps.Count - 1) _hasNext[(steps[i].Line, level)] = steps[i + 1];
                     if (level < MaxInterruptDepth && ChosenInterrupt(steps[i], level) is { } ci) Walk(ci.Handler.Body, level + 1);
                 }
             }
@@ -428,7 +444,11 @@ namespace SoulsAiStudio.App
         /// <summary>Timing / observe hints of a candidate on a step (empty = fine).</summary>
         private List<string> CandidateWarnings(ComboStep s, int level, InterruptCandidate c) =>
             _handlers == null ? new List<string>()
-                : ComboDiagnostics.Warnings(_handlers, c, QueuedFrame(s.AnimId), _hasNext.Contains((s.Line, level)));
+                : _hasNext.TryGetValue((s.Line, level), out var next)
+                    ? next.IsEndureAttack
+                        ? ComboDiagnostics.Warnings(_handlers, c, EndureFrame(s.AnimId), true, "JumpTable 122, EndureAttack next")
+                        : ComboDiagnostics.Warnings(_handlers, c, QueuedFrame(s.AnimId), true)
+                    : ComboDiagnostics.Warnings(_handlers, c, QueuedFrame(s.AnimId), false);
 
         /// <summary>Tooltip text: every SpEffect event in the anim's TAE (and its behavior SpEffects) and whether Goal.Interrupt handles it.</summary>
         private string SpEffectSummary(int animId)
@@ -609,10 +629,18 @@ namespace SoulsAiStudio.App
         /// <summary>Escapes '%' for ImGui format-string APIs (SetTooltip / Text).</summary>
         private static string Esc(string s) => s.Replace("%", "%%");
 
+        /// <summary>
+        /// A step cut by a SpEffect interrupt: the block (23 / 122) it goes on to from the SpEffect, by the goal of the arm's first
+        /// anim (ComboRepeat / EndureAttack); null = cut right at the SpEffect (AttackImmediateAction, or no interrupt).
+        /// </summary>
+        private static int? ThenFlag(ComboPathItem p) =>
+            p.SpEffectId != null && p.InterruptFirst is { InterruptCutFlag: >= 0 and var f } ? f : null;
+
         private void Play(IReadOnlyList<ComboPathItem> path)
         {
             _manual.StopLooping();
-            _plan = _app.Bridge.PlayCombo(path.Select(p => (_app.TaeAnimId(p.Step.AnimId), p.Cut)).ToList());
+            _plan = _app.Bridge.PlayCombo(path.Select((p, i) =>
+                (_app.TaeAnimId(p.Step.AnimId), p.Cut, i + 1 < path.Count && path[i + 1].Step.IsEndureAttack, ThenFlag(p))).ToList());
             if (_plan == null) _app.Notify("Load the character first (Project panel → Load model & anims, or click a character).");
         }
 

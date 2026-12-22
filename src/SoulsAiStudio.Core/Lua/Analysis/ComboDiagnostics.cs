@@ -42,11 +42,13 @@ public static class ComboDiagnostics
     /// </summary>
     /// <param name="queuedFrame">Start of the anim's "ComboAttack Queued" window, or null.</param>
     /// <param name="hasNext">Another anim is queued after this step on the current path.</param>
-    public static List<string> Warnings(SpEffectInterrupts.Table table, InterruptCandidate c, float? queuedFrame, bool hasNext)
+    /// <param name="handOver">What opens at queuedFrame, for the message (JumpTable 122 when the next anim is an EndureAttack).</param>
+    public static List<string> Warnings(SpEffectInterrupts.Table table, InterruptCandidate c, float? queuedFrame, bool hasNext,
+        string handOver = "ComboAttack Queued")
     {
         var w = new List<string>();
         if (hasNext && queuedFrame is float q && c.Frame >= q)
-            w.Add($"never fires: starts at frame {c.Frame:0}, the next anim starts at {q:0} (ComboAttack Queued)");
+            w.Add($"never fires: starts at frame {c.Frame:0}, the next anim starts at {q:0} ({handOver})");
         var on = ObservedOn(table, c.SpEffectId);
         if (on.Count == 0)
             w.Add("not observed: no AddObserveSpecialEffectAttribute for it, Goal.Interrupt never sees it");

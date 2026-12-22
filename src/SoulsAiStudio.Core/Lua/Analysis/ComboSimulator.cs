@@ -31,8 +31,13 @@ public sealed record InterruptCandidate(int SpEffectId, float Frame, float EndFr
     public bool OnTarget => Kind == SpEffectSourceKind.OnHit;
 }
 
-/// <summary>A step on a played combo path; <paramref name="Cut"/> = frame where a chosen SpEffect interrupt cuts it.</summary>
-public sealed record ComboPathItem(ComboStep Step, int Level, float? Cut, int? SpEffectId = null, float? SpStart = null);
+/// <summary>
+/// A step on a played combo path; <paramref name="Cut"/> = frame where a chosen SpEffect interrupt fires on it.
+/// <paramref name="InterruptFirst"/> = the first anim the interrupt's arm adds: its goal decides where this anim really ends
+/// (<see cref="ComboStep.InterruptCutFlag"/>: right at the SpEffect, or at the next block 23 / 122 from it on).
+/// </summary>
+public sealed record ComboPathItem(ComboStep Step, int Level, float? Cut, int? SpEffectId = null, float? SpStart = null,
+    ComboStep? InterruptFirst = null);
 
 /// <summary>
 /// The user's (or a simulated) choices along a combo: the arm of each branch, the SpEffect interrupt of each step and its
@@ -115,17 +120,24 @@ public sealed class ComboSimulator
     private readonly SpEffectInterrupts.Table? _table;
     private readonly Func<int, IReadOnlyList<InterruptCandidate>> _candidates;
     private readonly Func<int, float?> _queuedFrame;
+    private readonly Func<int, float?>? _endureFrame;
     private readonly Dictionary<int, IReadOnlyList<InterruptCandidate>> _candidateMemo = new();
     private readonly Dictionary<int, float?> _queuedMemo = new();
+    private readonly Dictionary<int, float?> _endureMemo = new();
     private readonly IReadOnlySet<string> _randomVars;
     private readonly IReadOnlySet<string> _spVars;
     private static readonly IReadOnlySet<string> NoVars = new HashSet<string>();
 
     /// <param name="candidates">Anim (Lua id) → its interrupt candidates (sorted by frame); memoized per simulator.</param>
     /// <param name="queuedFrame">Anim (Lua id) → start frame of its "ComboAttack Queued" window, or null; memoized.</param>
+    /// <param name="endureFrame">
+    /// Anim (Lua id) → frame where a queued GOAL_COMMON_EndureAttack takes over (its JumpTable 122 window after its hit), or
+    /// null; memoized. Without it, an EndureAttack next uses <paramref name="queuedFrame"/> too.
+    /// </param>
     public ComboSimulator(SpEffectInterrupts.Table? table, Func<int, IReadOnlyList<InterruptCandidate>> candidates,
-        Func<int, float?> queuedFrame, int maxDepth = DefaultMaxDepth)
+        Func<int, float?> queuedFrame, int maxDepth = DefaultMaxDepth, Func<int, float?>? endureFrame = null)
     {
+        _endureFrame = endureFrame;
         _table = table;
         _candidates = candidates;
         _queuedFrame = queuedFrame;
@@ -148,6 +160,14 @@ public sealed class ComboSimulator
     public float? QueuedFrame(int animId)
     {
         if (!_queuedMemo.TryGetValue(animId, out var q)) _queuedMemo[animId] = q = _queuedFrame(animId);
+        return q;
+    }
+
+    /// <summary>Where the anim hands over to <paramref name="next"/>: its JumpTable 122 for an EndureAttack, else ComboAttack Queued.</summary>
+    public float? QueuedFrame(int animId, ComboStep next)
+    {
+        if (!next.IsEndureAttack || _endureFrame == null) return QueuedFrame(animId);
+        if (!_endureMemo.TryGetValue(animId, out var q)) _endureMemo[animId] = q = _endureFrame(animId);
         return q;
     }
 
@@ -196,8 +216,8 @@ public sealed class ComboSimulator
         {
             var s = steps[i];
             var c = Candidates(s.AnimId);
-            // Only while another anim is queued: the next anim takes over at "ComboAttack Queued".
-            float? queued = i < steps.Count - 1 ? QueuedFrame(s.AnimId) : null;
+            // Only while another anim is queued: the next anim takes over at "ComboAttack Queued" (JumpTable 122 for EndureAttack).
+            float? queued = i < steps.Count - 1 ? QueuedFrame(s.AnimId, steps[i + 1]) : null;
             int pick = -1;
             for (int k = 0; k < c.Count && pick < 0; k++)
             {
@@ -251,7 +271,8 @@ public sealed class ComboSimulator
             bool clears = ComboSequence.ClearsOnPath(handler.Body, c.ArmsAt(depth + 1));
             // The chosen arm neither clears nor adds anims (e.g. random arm "no branch taken"): the anim keeps playing.
             if (!clears && rest.Count == 0) { result.Add(new ComboPathItem(s, depth, null)); continue; }
-            result.Add(new ComboPathItem(s, depth, frame, handler.SpEffectId, spStart));
+            result.Add(new ComboPathItem(s, depth, frame, handler.SpEffectId, spStart,
+                rest.Count > 0 && rest[0].Level == depth + 1 ? rest[0].Step : null));
             if (clears) { result.AddRange(rest); return result; }
             (appendAfter ??= new()).AddRange(rest);
         }

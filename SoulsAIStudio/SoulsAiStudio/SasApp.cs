@@ -55,6 +55,7 @@ namespace SoulsAiStudio.App
         private readonly RootMotionPanel _rootMotion;
         private readonly AnimViewerTools _viewerTools;
         private readonly AnimationChecksWindow _animChecks;
+        private readonly MergeSequenceWindow _mergeTae;
         private readonly ClipToolsPanel _clipTools;
         private readonly KengekiWindow _kengeki;
         private readonly BehaviorWindow _behavior;
@@ -87,6 +88,7 @@ namespace SoulsAiStudio.App
             _rootMotion = new RootMotionPanel(this, _editor);
             _viewerTools = new AnimViewerTools(this);
             _animChecks = new AnimationChecksWindow(this);
+            _mergeTae = new MergeSequenceWindow(this);
             _clipTools = new ClipToolsPanel(this);
             _kengeki = new KengekiWindow(this, _editor);
             Behavior = new BehaviorBridge(this);
@@ -104,6 +106,7 @@ namespace SoulsAiStudio.App
                 ["sas:rootmotion"] = (() => _rootMotion.IsOpen, v => _rootMotion.IsOpen = v),
                 ["sas:viewertools"] = (() => _viewerTools.IsOpen, v => _viewerTools.IsOpen = v),
                 ["sas:animchecks"] = (() => _animChecks.IsOpen, v => _animChecks.IsOpen = v),
+                ["sas:mergetae"] = (() => _mergeTae.IsOpen, v => _mergeTae.IsOpen = v),
                 ["sas:cliptools"] = (() => _clipTools.IsOpen, v => _clipTools.IsOpen = v),
                 ["sas:splabels"] = (() => _spLabels.IsOpen, v => _spLabels.IsOpen = v),
                 ["sas:animslots"] = (() => _animSlots.IsOpen, v => _animSlots.IsOpen = v),
@@ -272,6 +275,7 @@ namespace SoulsAiStudio.App
             focused |= _rootMotion.Build();
             focused |= _viewerTools.Build();
             focused |= _animChecks.Build();
+            focused |= _mergeTae.Build();
             focused |= _clipTools.Build();
             focused |= _spLabels.Build();
             focused |= _animSlots.Build();
@@ -285,7 +289,7 @@ namespace SoulsAiStudio.App
                 (SasLayout.ScriptsWindow, inProject && _scripts.IsOpen), (SasLayout.EditorWindow, inProject && _editor.IsOpen),
                 (ComboPanel.WindowName, inProject && _combo.IsOpen), (LuabndToolsPanel.WindowName, inProject && _luabnd.IsOpen),
                 (EventFinderPanel.WindowName, _finder.IsOpen), (TaeVanillaPanel.WindowName, _vanillaPanel.IsOpen), (RootMotionPanel.WindowName, _rootMotion.IsOpen),
-                (AnimViewerTools.WindowName, _viewerTools.IsOpen), (AnimationChecksWindow.WindowName, _animChecks.IsOpen), (ClipToolsPanel.WindowName, _clipTools.IsOpen), (KengekiWindow.WindowName, inProject && _kengeki.IsOpen), (SpEffectLabelsWindow.WindowName, _spLabels.IsOpen), (AddScriptsWindow.WindowName, inProject && _addScripts.IsOpen),
+                (AnimViewerTools.WindowName, _viewerTools.IsOpen), (AnimationChecksWindow.WindowName, _animChecks.IsOpen), (MergeSequenceWindow.WindowName, _mergeTae.IsOpen), (ClipToolsPanel.WindowName, _clipTools.IsOpen), (KengekiWindow.WindowName, inProject && _kengeki.IsOpen), (SpEffectLabelsWindow.WindowName, _spLabels.IsOpen), (AddScriptsWindow.WindowName, inProject && _addScripts.IsOpen),
                 (AnimSlotsWindow.WindowName, _animSlots.IsOpen), (BehaviorWindow.WindowName, _behavior.IsOpen), (ThrowWindow.WindowName, _throws.IsOpen), (SpEffectLuaLink.AskWindowName, SpEffectLink.AskOpen), (SpEffectLuaLink.ResultWindowName, SpEffectLink.ResultOpen),
             });
             SasHooks.GraphHidden = !Layout.GraphVisible || Layout.WindowNestedInGraph
@@ -305,36 +309,112 @@ namespace SoulsAiStudio.App
             DSAnimStudio.ImguiOSD.OSD.RequestShowWelcome = false;
             if (!ImGui.BeginMenu("Souls AI")) return;
             isAnyMenuExpanded = true;
-            // Project items (New / Open / Recent / Save Script / Close) are in the File menu (BuildFileMenuItems); panel toggles
-            // in Window; Follow Playhead in Action Graph. This menu keeps the AI tools only.
-            if (ImGui.MenuItem("Find Events...", "Ctrl+F", false, DSAnimStudio.zzz_DocumentManager.CurrentDocument?.EditorScreen?.IsFileOpen == true)) OpenEventFinder();
-            if (ImGui.MenuItem("Changes vs Game...", "", false, DSAnimStudio.zzz_DocumentManager.CurrentDocument?.EditorScreen?.IsFileOpen == true)) _vanillaPanel.Open();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("The loaded character's TAE compared with the game's anibnd: modified, added and removed events, per animation.");
+            // Everything this app adds to DS Anim Studio, grouped. Project and file items are in File (SasFileMenu);
+            // panel toggles in Window; Follow Playhead in Action Graph.
             bool chrLoaded = DSAnimStudio.zzz_DocumentManager.CurrentDocument?.EditorScreen?.IsFileOpen == true;
-            if (ImGui.MenuItem("Root Motion...", "", false, chrLoaded)) _rootMotion.Open();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("How far the selected animation moves the character, its path in the viewport, and the Lua distances that use it.");
-            if (ImGui.MenuItem("Animation Viewer...", "", false, chrLoaded)) _viewerTools.Open();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Transition preview, onion skin, bone trail and compare skeleton.");
-            if (ImGui.MenuItem("Animation Checks...", "", false, chrLoaded)) _animChecks.Open();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Problems in the character's animations: root rising without gravity off, events past the clip end, …");
-            if (ImGui.MenuItem("Clip Tools (Trim / Speed / Reverse / Mirror)...", "", false, chrLoaded)) _clipTools.Open();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Edit the selected animation's HKX: trim, speed, reverse, mirror. TAE events follow; Undo in the window or Ctrl+Shift+Z.");
-            if (ImGui.MenuItem("Find in Scripts...", "Ctrl+Shift+F", false, Session != null)) OpenFindInScripts();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Find SpEffects, attacks, bullets, FFX, sounds… by id in every animation of the loaded character.");
-            if (ImGui.MenuItem("SpEffect Labels...")) _spLabels.Open();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Name SpEffect ids (e.g. 200210 = Strong parry (right)); the names show in the Combo and Find Events windows.");
-            if (ImGui.MenuItem("Swap / Add Animation...", "", false, Bridge.LoadedAnibnd != null)) _animSlots.Open();
-            if (ImGui.MenuItem("Replace Animation HKX...", "", false, Bridge.LoadedAnibnd != null)) _animSlots.Open(replace: true);
-            if (ImGui.MenuItem("Behavior (HKB)...", "", false, Bridge.LoadedAnibnd != null)) _behavior.Open();
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("The loaded character's behavior (behbnd): add a variation, a branch or a new state for an animation,\n" +
-                                 "fill in the NPC attack states, bind attack speed to a variable. SDT-HKB-Duplicator by Ionian, built in.");
-            if (ImGui.MenuItem("Throws...", "", false, Bridge.LoadedAnibnd != null)) _throws.Open();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("ThrowParam rows of the loaded character (grabs, deathblows, mikiri, every throw kind): play both sides,\nthe other character (e.g. the player c0000) held at the dummy poly the row names.");
-            if (ImGui.MenuItem("Add SpEffect Handler to Lua...", "", false, Session != null)) SpEffectLink.Ask();
-            if (ImGui.MenuItem("New Kengeki...", "", false, Session != null)) OpenNewKengeki();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Add a deflect-clash reaction (Goal.KengekiNN) to the open battle script: function, REGIST_FUNC slot, weight per kengeki SpEffect, cooldown.");
-            if (ImGui.MenuItem("Undo Last Animation Swap", "", false, _animSlots.WhyCantUndoLastSwap() == null)) _animSlots.UndoLastSwap(); // anibnd + Lua scripts as one step
+            bool anibnd = Bridge.LoadedAnibnd != null;
+            if (ImGui.BeginMenu("Animation"))
+            {
+                if (ImGui.MenuItem("Animation Checks...", "", false, chrLoaded)) _animChecks.Open();
+                Tip("Problems in the character's animations: clips that crash Sekiro (timing, encoding), root rising without gravity off,\nevents past the clip end, unused HKX.");
+                if (ImGui.MenuItem("Clip Tools (Trim / Speed / Reverse / Mirror)...", "", false, chrLoaded)) _clipTools.Open();
+                Tip("Edit the selected animation's HKX: trim, speed, reverse, mirror. TAE events follow; Undo in the window or Ctrl+Shift+Z.");
+                if (ImGui.MenuItem("Merge Sequence TAE...", "", false, chrLoaded)) _mergeTae.Open();
+                Tip("Join the TAE events of several animations played one after another (e.g. 3000 + 3001 + 3024) into one animation (e.g. 3045),\ncut at each one's \"End If AI ComboAttack Queued\", for a clip joined in another tool.");
+                ImGui.Separator();
+                if (ImGui.MenuItem("Swap / Add Animation...", "", false, anibnd)) _animSlots.Open();
+                if (ImGui.MenuItem("Replace Animation HKX...", "", false, anibnd)) _animSlots.Open(replace: true);
+                Tip("Replace an animation's motion with an external .hkx; a clip that would crash Sekiro is fixed on import.");
+                if (ImGui.MenuItem("Undo Last Animation Swap", "", false, _animSlots.WhyCantUndoLastSwap() == null)) _animSlots.UndoLastSwap(); // anibnd + Lua scripts as one step
+                ImGui.Separator();
+                if (ImGui.MenuItem("Root Motion...", "", false, chrLoaded)) _rootMotion.Open();
+                Tip("How far the selected animation moves the character, its path in the viewport, and the Lua distances that use it.");
+                if (ImGui.MenuItem("Animation Viewer...", "", false, chrLoaded)) _viewerTools.Open();
+                Tip("Transition preview, onion skin, bone trail and compare skeleton.");
+                ImGui.EndMenu();
+            }
+            if (ImGui.BeginMenu("TAE Events"))
+            {
+                if (ImGui.MenuItem("Find Events...", "Ctrl+F", false, chrLoaded)) OpenEventFinder();
+                Tip("Find SpEffects, attacks, bullets, FFX, sounds… by id in every animation of the loaded character.");
+                if (ImGui.MenuItem("Changes vs Game...", "", false, chrLoaded)) _vanillaPanel.Open();
+                Tip("The loaded character's TAE compared with the game's anibnd: modified, added and removed events, per animation.");
+                if (ImGui.MenuItem("SpEffect Labels...")) _spLabels.Open();
+                Tip("Name SpEffect ids (e.g. 200210 = Strong parry (right)); the names show in the Combo and Find Events windows.");
+                ImGui.EndMenu();
+            }
+            if (ImGui.BeginMenu("Character"))
+            {
+                if (ImGui.MenuItem("Throws...", "", false, anibnd)) _throws.Open();
+                Tip("ThrowParam rows of the loaded character (grabs, deathblows, mikiri, every throw kind): play both sides,\nthe other character (e.g. the player c0000) held at the dummy poly the row names.");
+                if (ImGui.MenuItem("Behavior (HKB)...", "", false, anibnd)) _behavior.Open();
+                Tip("The loaded character's behavior (behbnd): add a variation, a branch or a new state for an animation,\n" +
+                    "fill in the NPC attack states, bind attack speed to a variable. SDT-HKB-Duplicator by Ionian, built in.");
+                ImGui.EndMenu();
+            }
+            if (ImGui.BeginMenu("AI (Lua)"))
+            {
+                if (ImGui.MenuItem("Find in Scripts...", "Ctrl+Shift+F", false, Session != null)) OpenFindInScripts();
+                Tip("Search the project's Lua scripts.");
+                if (ImGui.MenuItem("New Act...", "", false, Session != null)) OpenNewAct();
+                Tip("Add an act (Goal.ActNN) to the open battle script: function (optionally Approach_Act_Flex first), REGIST_FUNC slot,\nweight in the chosen branches of Goal.Activate, cooldown.");
+                if (ImGui.MenuItem("New Kengeki...", "", false, Session != null)) OpenNewKengeki();
+                Tip("Add a deflect-clash reaction (Goal.KengekiNN) to the open battle script: function, REGIST_FUNC slot, weight per kengeki SpEffect, cooldown.");
+                if (ImGui.MenuItem("Add SpEffect Handler to Lua...", "", false, Session != null)) SpEffectLink.Ask();
+                if (ImGui.MenuItem("Format Lua Script", "Shift+Alt+F", false, _editor.Active?.Doc != null)) _editor.FormatActive();
+                ImGui.Separator();
+                if (ImGui.MenuItem("Luabnd (Unpack / Repack)...", "", false, Session != null)) _luabnd.Open();
+                Tip("Unpack a map's .luabnd.dcx into a WitchyBND folder, or repack a Witchy/Yabber folder into the mod's .luabnd.dcx,\n" +
+                    "without leaving the app. Saving in the Lua Editor already updates both; this is for edits made in other tools.");
+                ImGui.EndMenu();
+            }
+            ImGui.Separator();
+            if (ImGui.BeginMenu("Layout", Session != null))
+            {
+                if (ImGui.MenuItem("AI (Lua Editor)", "", CurrentLayout == WorkspaceLayout.Ai)) SetLayout(WorkspaceLayout.Ai);
+                Tip("Lua Editor shown (as a tab next to Graph, or beside it: see below).");
+                if (ImGui.MenuItem("Animation", "", CurrentLayout == WorkspaceLayout.Animation)) SetLayout(WorkspaceLayout.Animation);
+                Tip("Lua Editor hidden so the Graph (TAE timeline) stays visible. Default for animations-only projects.");
+                ImGui.Separator();
+                if (ImGui.MenuItem("Graph | Lua Editor side by side", "", Settings.EditorBesideGraph)) SetEditorPlacement(true);
+                Tip("Split the Graph's panel 50/50: Graph on the left, Lua Editor on the right.");
+                if (ImGui.MenuItem("Lua Editor as tab next to Graph", "", !Settings.EditorBesideGraph)) SetEditorPlacement(false);
+                Tip("Lua Editor and Graph share one panel; click the tabs to switch.");
+                if (ImGui.MenuItem("Reset Panel Layout##sas_layout_reset")) ResetPanelLayout();
+                Tip("Put the Souls AI panels back in their default places (keeps the Lua Editor placement above). Panels can also be dragged anywhere by their tab.\n" +
+                    "Workspaces, Reset All Panels and the panel list are in the Window menu.");
+                ImGui.EndMenu();
+            }
+            if (ImGui.BeginMenu("Settings"))
+            {
+                ImGui.TextDisabled("Lua editor");
+                if (ImGui.MenuItem("Format Lua on Save", "", Settings.FormatOnSave)) { Settings.FormatOnSave = !Settings.FormatOnSave; Settings.Save(); }
+                Tip("Indent, spacing and blank lines are tidied when a Lua script is saved (one undo step; skipped when the script has a syntax error).");
+                if (ImGui.MenuItem("Allow Windows IME in Lua Editor", "", Settings.AllowImeInEditor)) { Settings.AllowImeInEditor = !Settings.AllowImeInEditor; Settings.Save(); }
+                WatchFilesMenuItem();
+                ImGui.Separator();
+                ImGui.TextDisabled("Viewport");
+                if (ImGui.MenuItem("Lighting Like DSAS 4.9.9", "", Settings.Lighting499))
+                {
+                    Settings.Lighting499 = !Settings.Lighting499;
+                    Settings.Save();
+                    SasHooks.ApplyLightingPreset(Settings.Lighting499);
+                    SasHooks.ApplySkyboxPreset(Settings.Lighting499);
+                }
+                Tip("On: light from the side and above, normal ambient, no subsurface wrap: clear light/dark sides (DSAS 4.9.9),\n" +
+                    "tonemap brightness 2 / contrast 0.5, skybox on with DefaultCubemap_Old.\n" +
+                    "Off: DSAS 5.0 lighting (light from near the camera, double ambient, SSS, no skybox): brighter but flatter.\n" +
+                    "Fine-tune with Window > Toolbox > [Lighting].");
+                if (ImGui.MenuItem("Blend Root Motion (DSAS 4.9.9)", "", Settings.BlendRootMotion))
+                {
+                    Settings.BlendRootMotion = !Settings.BlendRootMotion;
+                    Settings.Save();
+                    Bridge.SetRootMotionBlending(Settings.BlendRootMotion);
+                }
+                Tip("On: during a TAE Blend the character's movement mixes the previous and the new anim by blend weight.\n" +
+                    "Off (DSAS 5.0): movement follows only the new anim, so it can stop or jump when a blend starts.");
+                ImGui.EndMenu();
+            }
             if (ImGui.BeginMenu("Updates"))
             {
                 if (ImGui.MenuItem("Check for Updates...")) _updates.StartCheck(manual: true);
@@ -343,54 +423,12 @@ namespace SoulsAiStudio.App
                 ImGui.TextDisabled($"Current version: {SasHooks.AppVersion}");
                 ImGui.EndMenu();
             }
-            if (ImGui.MenuItem("Luabnd (Unpack / Repack)...", "", false, Session != null)) _luabnd.Open();
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Unpack a map's .luabnd.dcx into a WitchyBND folder, or repack a Witchy/Yabber folder into the mod's .luabnd.dcx,\n" +
-                                 "without leaving the app. Saving in the Lua Editor already updates both; this is for edits made in other tools.");
-            ImGui.Separator();
-            if (ImGui.BeginMenu("Layout", Session != null))
-            {
-                if (ImGui.MenuItem("AI (Lua Editor)", "", CurrentLayout == WorkspaceLayout.Ai)) SetLayout(WorkspaceLayout.Ai);
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Lua Editor shown (as a tab next to Graph, or beside it: see below).");
-                if (ImGui.MenuItem("Animation", "", CurrentLayout == WorkspaceLayout.Animation)) SetLayout(WorkspaceLayout.Animation);
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Lua Editor hidden so the Graph (TAE timeline) stays visible. Default for animations-only projects.");
-                ImGui.Separator();
-                if (ImGui.MenuItem("Graph | Lua Editor side by side", "", Settings.EditorBesideGraph)) SetEditorPlacement(true);
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Split the Graph's panel 50/50: Graph on the left, Lua Editor on the right.");
-                if (ImGui.MenuItem("Lua Editor as tab next to Graph", "", !Settings.EditorBesideGraph)) SetEditorPlacement(false);
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Lua Editor and Graph share one panel; click the tabs to switch.");
-                if (ImGui.MenuItem("Reset Panel Layout##sas_layout_reset")) ResetPanelLayout();
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Put the Souls AI panels back in their default places (keeps the Lua Editor placement above). Panels can also be dragged anywhere by their tab.\n" +
-                                                            "Workspaces, Reset All Panels and the panel list are in the Window menu.");
-                ImGui.EndMenu();
-            }
-            if (ImGui.MenuItem("Allow Windows IME in Lua Editor", "", Settings.AllowImeInEditor)) { Settings.AllowImeInEditor = !Settings.AllowImeInEditor; Settings.Save(); }
-            WatchFilesMenuItem();
-            if (ImGui.MenuItem("Format Lua on Save", "", Settings.FormatOnSave)) { Settings.FormatOnSave = !Settings.FormatOnSave; Settings.Save(); }
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Indent, spacing and blank lines are tidied when a Lua script is saved (one undo step; skipped when the script has a syntax error).");
-            if (ImGui.MenuItem("Format Lua Script", "Shift+Alt+F", false, _editor.Active?.Doc != null)) _editor.FormatActive();
-            if (ImGui.MenuItem("Lighting Like DSAS 4.9.9", "", Settings.Lighting499))
-            {
-                Settings.Lighting499 = !Settings.Lighting499;
-                Settings.Save();
-                SasHooks.ApplyLightingPreset(Settings.Lighting499);
-                SasHooks.ApplySkyboxPreset(Settings.Lighting499);
-            }
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("On: light from the side and above, normal ambient, no subsurface wrap: clear light/dark sides (DSAS 4.9.9),\n" +
-                                 "tonemap brightness 2 / contrast 0.5, skybox on with DefaultCubemap_Old.\n" +
-                                 "Off: DSAS 5.0 lighting (light from near the camera, double ambient, SSS, no skybox): brighter but flatter.\n" +
-                                 "Fine-tune with Window > Toolbox > [Lighting].");
-            if (ImGui.MenuItem("Blend Root Motion (DSAS 4.9.9)", "", Settings.BlendRootMotion))
-            {
-                Settings.BlendRootMotion = !Settings.BlendRootMotion;
-                Settings.Save();
-                Bridge.SetRootMotionBlending(Settings.BlendRootMotion);
-            }
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("On: during a TAE Blend the character's movement mixes the previous and the new anim by blend weight.\n" +
-                                 "Off (DSAS 5.0): movement follows only the new anim, so it can stop or jump when a blend starts.");
             ImGui.EndMenu();
+
+            static void Tip(string text)
+            {
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip(text);
+            }
         }
 
         /// <summary>Top of DSAS's File menu: project items, then DSAS's own items (animation files) under a small header.</summary>
@@ -448,6 +486,7 @@ namespace SoulsAiStudio.App
             if (ImGui.MenuItem("Root Motion", "", _rootMotion.IsOpen)) { if (_rootMotion.IsOpen) _rootMotion.IsOpen = false; else _rootMotion.Open(); }
             if (ImGui.MenuItem("Animation Viewer", "", _viewerTools.IsOpen)) { if (_viewerTools.IsOpen) _viewerTools.IsOpen = false; else _viewerTools.Open(); }
             if (ImGui.MenuItem("Animation Checks", "", _animChecks.IsOpen)) { if (_animChecks.IsOpen) _animChecks.IsOpen = false; else _animChecks.Open(); }
+            if (ImGui.MenuItem("Merge Sequence TAE", "", _mergeTae.IsOpen)) { if (_mergeTae.IsOpen) _mergeTae.IsOpen = false; else _mergeTae.Open(); }
             if (ImGui.MenuItem("Clip Tools", "", _clipTools.IsOpen)) { if (_clipTools.IsOpen) _clipTools.IsOpen = false; else _clipTools.Open(); }
             if (ImGui.MenuItem("Behavior (HKB)", "", _behavior.IsOpen)) { if (_behavior.IsOpen) _behavior.IsOpen = false; else _behavior.Open(); }
             if (ImGui.MenuItem("Throws", "", _throws.IsOpen)) { if (_throws.IsOpen) _throws.IsOpen = false; else _throws.Open(); }
@@ -811,8 +850,11 @@ namespace SoulsAiStudio.App
             _combo.OpenManual();
         }
 
-        /// <summary>Opens the New Kengeki window for the script in the Lua editor (menu, goal outline).</summary>
-        public void OpenNewKengeki() => _kengeki.Open();
+        /// <summary>Opens the New Act / Kengeki window on kengeki for the script in the Lua editor (menu, goal outline).</summary>
+        public void OpenNewKengeki() => _kengeki.Open(SoulsAiStudio.Core.Lua.Analysis.GoalTableKind.Kengeki);
+
+        /// <summary>Opens the New Act / Kengeki window on acts.</summary>
+        public void OpenNewAct() => _kengeki.Open(SoulsAiStudio.Core.Lua.Analysis.GoalTableKind.Act);
 
         public void Notify(string text) => DSAnimStudio.zzz_NotificationManagerIns.PushNotification(text);
 

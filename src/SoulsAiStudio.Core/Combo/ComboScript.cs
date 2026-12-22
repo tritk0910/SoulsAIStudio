@@ -4,7 +4,9 @@ namespace SoulsAiStudio.Core.Combo;
 
 /// <summary>How an anim of a combo ends (and the next one takes over).</summary>
 /// <param name="JumpTableFlag">Cut at the start of this JumpTable (TAE type 0) flag, e.g. 23 = "End If AI ComboAttack Queued"; -1 = play to the end (NoCancel).</param>
-/// <param name="SpEffectId">Cut at the start of this SpEffect event instead (Goal.Interrupt style); JumpTableFlag is then ignored.</param>
+/// <param name="SpEffectId">Cut where this SpEffect fires instead (Goal.Interrupt style). JumpTableFlag then says how: -1 =
+/// right there (the arm starts with AttackImmediateAction), 23 / 122 = at the first window of that flag from the SpEffect on
+/// (the arm starts with ComboRepeat / EndureAttack).</param>
 /// <param name="AtFrame">With SpEffectId: cut at this frame inside the SpEffect event's window instead of its start
 /// (a SpEffect can re-trigger the interrupt every interval while active, e.g. once a distance check passes).</param>
 public sealed record ComboCut(int JumpTableFlag, int? SpEffectId = null, float? AtFrame = null)
@@ -40,8 +42,10 @@ public sealed record ComboScriptResult(IReadOnlyList<ComboScriptStep> Steps, IRe
 /// Text combo format of the Combo panel's Manual tab, compatible with DSAS 4.9.9's Combo Viewer:
 /// <code>
 /// EnemyComboAtk 3002            # 4.9.9: keyword = how the previous anim ends (JumpTable flag 23 here)
-/// SpEffect 5060030 3060         # new: previous anim ends at its SpEffect 5060030 event
+/// SpEffect 5060030 3060         # new: previous anim ends at its SpEffect 5060030 event (AttackImmediateAction)
 /// SpEffect 5358@30 3049         # new: … at frame 30, inside that SpEffect event's window
+/// SpEffect 5060030 ComboRepeat 3060   # new: … at its first block 23 from the SpEffect on (EndureAttack: block 122)
+/// EndureAttack 3003             # new: previous anim ends at its JumpTable 122 window after its hit (GOAL_COMMON_EndureAttack)
 /// NoCancel 3016 [start] [end]   # previous anim plays to its end; optional start/end frames (4.9.9)
 /// </code>
 /// 4.9.9's Set* commands are recognized and reported as not supported.
@@ -50,19 +54,36 @@ public static class ComboScript
 {
     public const int EnemyComboAtkFlag = 23;
 
-    /// <summary>DSAS 4.9.9 keywords (TaeComboMenu.TaeComboAnimType) → JumpTable flag; NoCancel = -1.</summary>
+    /// <summary>
+    /// JumpTable flag where a queued GOAL_COMMON_EndureAttack takes over (Sekiro, tested in game): its window after the
+    /// anim's first attack, see <see cref="ComboTiming.FindCancelAfterAttack"/>.
+    /// </summary>
+    public const int EndureAttackFlag = 122;
+
+    /// <summary>DSAS 4.9.9 keywords (TaeComboMenu.TaeComboAnimType) → JumpTable flag; NoCancel = -1. EndureAttack is ours.</summary>
     public static readonly IReadOnlyDictionary<string, int> CancelKeywords = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     {
-        ["NoCancel"] = -1, ["PlayerRH"] = 4, ["PlayerMove"] = 11, ["PlayerLH"] = 16, ["PlayerGuard"] = 22,
+        ["NoCancel"] = -1, ["EndureAttack"] = EndureAttackFlag, ["PlayerRH"] = 4, ["PlayerMove"] = 11, ["PlayerLH"] = 16, ["PlayerGuard"] = 22,
         ["EnemyComboAtk"] = 23, ["PlayerDodge"] = 26, ["PlayerEstus"] = 30, ["PlayerItem"] = 31,
         ["PlayerWeaponSwitch"] = 32, ["ThrowEscape"] = 68, ["EnemyMove"] = 78, ["EnemyDodge"] = 79, ["EnemyAtk"] = 86,
     };
 
     public const string SpEffectKeyword = "SpEffect";
 
+    /// <summary>
+    /// <c>SpEffect &lt;id&gt; [mode] &lt;anim&gt;</c>: the goal of the anim the interrupt adds, which decides where the previous anim
+    /// ends (Sekiro, tested in game): Immediate (AttackImmediateAction) = right at the SpEffect; ComboRepeat = at the first
+    /// "ComboAttack Queued" (23) from the SpEffect on; EndureAttack = at the first JumpTable 122 from the SpEffect on.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, int> SpEffectModes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Immediate"] = -1, ["ComboRepeat"] = EnemyComboAtkFlag, ["EnemyComboAtk"] = EnemyComboAtkFlag, ["EndureAttack"] = EndureAttackFlag,
+    };
+
     /// <summary>Keyword for a JumpTable flag (the 4.9.9 name if there is one).</summary>
     public static string KeywordFor(ComboCut cut) =>
         cut.SpEffectId is int sp ? $"{SpEffectKeyword} {sp}" + (cut.AtFrame is float at ? FormattableString.Invariant($"@{at:0.##}") : "")
+                                   + cut.JumpTableFlag switch { EnemyComboAtkFlag => " ComboRepeat", EndureAttackFlag => " EndureAttack", _ => "" }
         : CancelKeywords.FirstOrDefault(kv => kv.Value == cut.JumpTableFlag).Key ?? $"JumpTable {cut.JumpTableFlag}";
 
     public static ComboScriptResult Parse(string text)
@@ -92,8 +113,11 @@ public static class ComboScript
                 }
                 if (!int.TryParse(spText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int sp))
                 { diags.Add(new(ln, "SpEffect needs an id: SpEffect <id> <anim>  (or SpEffect <id>@<frame> <anim>)", true)); continue; }
-                cut = new ComboCut(-1, sp, at);
+                // Optional goal of the interrupt's first anim: where the previous anim really ends (default: right away).
+                int mode = -1;
                 k = 2;
+                if (t.Length > 3 && SpEffectModes.TryGetValue(t[2], out int m)) { mode = m; k = 3; }
+                cut = new ComboCut(mode, sp, at);
             }
             else if (t[0].Equals("JumpTable", StringComparison.OrdinalIgnoreCase))
             {

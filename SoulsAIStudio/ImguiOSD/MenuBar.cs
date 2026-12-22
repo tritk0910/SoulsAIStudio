@@ -43,7 +43,7 @@ namespace DSAnimStudio.ImguiOSD
             bool isAnyMenuExpanded = false;
             
             SoulsAiStudio.App.SasHooks.BuildMenus(ref anyItemFocusedInner, ref isAnyMenuExpanded); // [SAS]
-            BuildMenuBar_000_File(ref anyItemFocusedInner, ref isAnyMenuExpanded);
+            if (!SoulsAiStudio.App.SasHooks.BuildFileMenu(ref anyItemFocusedInner, ref isAnyMenuExpanded)) BuildMenuBar_000_File(ref anyItemFocusedInner, ref isAnyMenuExpanded); // [SAS] our File menu layout (same DSAS actions)
             BuildMenuBar_010_Edit(ref anyItemFocusedInner, ref isAnyMenuExpanded);
             BuildMenuBar_020_Graph(ref anyItemFocusedInner, ref isAnyMenuExpanded);
             BuildMenuBar_030_Simulation(ref anyItemFocusedInner, ref isAnyMenuExpanded);

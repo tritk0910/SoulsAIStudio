@@ -222,6 +222,66 @@ namespace SoulsAiStudio.App
                 actionDescription: $"Add {AnimSlots.IdName(id)}");
         }
 
+        // ---------------------------------------------------------------- merge sequence TAE
+
+        /// <summary>The events of TAE entry <paramref name="id"/> (seconds), or null when the anibnd has no such entry.</summary>
+        public static List<SoulsAiStudio.Core.Tae.SequenceEvent>? TaeEvents(int id)
+        {
+            if (Tae is not { Proj: { } proj }) return null;
+            var anim = proj.SAFE_GetFirstAnimationFromFullID(SplitAnimID.FromFullID(proj, id));
+            return anim?.SAFE_GetActions()
+                .Select(a => new SoulsAiStudio.Core.Tae.SequenceEvent(a.Type, a.StartTime, a.EndTime, a.ParameterBytes?.ToArray() ?? Array.Empty<byte>(), a.Unk04))
+                .ToList();
+        }
+
+        /// <summary>
+        /// Sets the events of TAE entry <paramref name="id"/> to <paramref name="events"/> (one row per kind, as Beautify TAE),
+        /// creating the entry (and its HKX from <paramref name="hkxBytes"/>) when it doesn't exist. One DSAS global undo step.
+        /// </summary>
+        public static void ApplyMergedEvents(int id, IReadOnlyList<SoulsAiStudio.Core.Tae.MergedEvent> events, byte[]? hkxBytes, string description)
+        {
+            var tae = Tae ?? throw new InvalidOperationException("No character loaded.");
+            var proj = tae.Proj;
+            var split = SplitAnimID.FromFullID(proj, id);
+            bool hkxAdded = false;
+            tae.GlobalUndoMan.NewAction(
+                doAction: () =>
+                {
+                    var anim = proj.SAFE_GetFirstAnimationFromFullID(split);
+                    if (anim == null)
+                    {
+                        var cat = proj.SAFE_RegistCategory(split.CategoryID);
+                        anim = new DSAProj.Animation(proj, cat);
+                        anim.SAFE_SetHeader(new TAE.Animation.AnimFileHeader.Standard
+                        {
+                            AnimFileName = AnimSlots.IdName(id) + ".hkt",
+                            ImportsHKX = false,
+                            ImportHKXSourceAnimID = -1,
+                            IsNullHeader = false,
+                        });
+                        anim.SplitID = split;
+                        cat.SAFE_AddAnimation(anim);
+                        cat.SAFE_ResortAnimIDs();
+                    }
+                    var list = events.Select(e =>
+                    {
+                        var act = DSAProj.Action.FromBinary(new TAE.Action(e.Start, e.End, e.Type, e.Unk04, e.Params.ToArray()));
+                        act.TrackIndex = -1;
+                        if (proj.Template != null && proj.Template.TryGetValue(act.Type, out var tmpl)) act.ApplyTemplate(tmpl);
+                        act.RequestUpdateText();
+                        return act;
+                    }).ToList();
+                    anim.SAFE_SetActionTracks(new List<DSAProj.ActionTrack>());
+                    anim.SAFE_SetActions(list);
+                    if (TaeBeautify.Make(anim) is { } plan) TaeBeautify.Apply(anim, plan, proj.Template);
+                    anim.SAFE_SetIsModified(true);
+                    if (hkxBytes != null && CurrentHkx(id) == null) { AddHkx(tae, id, hkxBytes); hkxAdded = true; }
+                    AfterChange(tae, id);
+                },
+                undoAction: () => { if (hkxAdded) RemoveHkx(tae, id); ReselectLater(tae, id); },
+                actionDescription: description);
+        }
+
         // ---------------------------------------------------------------- replace
 
         /// <summary>Bytes of the loaded anibnd's file with binder ID <paramref name="binderId"/> (skeleton 1000000, compendium 7000000…), or null.</summary>
@@ -240,6 +300,39 @@ namespace SoulsAiStudio.App
         /// <summary>The HKX file bytes the anibnd holds for <paramref name="id"/>, or null when it has none of its own.</summary>
         public static byte[]? CurrentHkx(int id) =>
             Tae is { } t && Binder(t)?.Files.FirstOrDefault(f => f.ID == AnimSlots.HkxBinderId(id)) is { } f ? f.Bytes : null;
+
+        /// <summary>
+        /// Gives TAE entry <paramref name="id"/>, which has no HKX file of its own (missing, Override HKX or Import Other
+        /// Anim), the clip <paramref name="bytes"/>: the HKX file is added and the entry's header becomes a plain one
+        /// (same name, no import), so it plays this clip with its own events. One DSAS global undo step.
+        /// </summary>
+        public static void ApplyGiveOwnHkx(int id, byte[] bytes)
+        {
+            var tae = Tae ?? throw new InvalidOperationException("No character loaded.");
+            var proj = tae.Proj;
+            var split = SplitAnimID.FromFullID(proj, id);
+            if (proj.SAFE_GetFirstAnimationFromFullID(split) == null) throw new InvalidOperationException($"{AnimSlots.IdName(id)} has no TAE entry (use Add).");
+            if (CurrentHkx(id) != null) throw new InvalidOperationException($"{AnimSlots.IdName(id)} already has an HKX file of its own.");
+            tae.GlobalUndoMan.NewAction(
+                doAction: () =>
+                {
+                    var anim = proj.SAFE_GetFirstAnimationFromFullID(split);
+                    if (anim == null) return;
+                    string name = anim.SAFE_GetHeaderClone()?.AnimFileName is { Length: > 0 } n ? n : AnimSlots.IdName(id) + ".hkt";
+                    anim.SAFE_SetHeader(new TAE.Animation.AnimFileHeader.Standard
+                    {
+                        AnimFileName = name,
+                        ImportsHKX = false,
+                        ImportHKXSourceAnimID = -1,
+                        IsNullHeader = false,
+                    });
+                    anim.SAFE_SetIsModified(true);
+                    AddHkx(tae, id, bytes);
+                    AfterChange(tae, id);
+                },
+                undoAction: () => { RemoveHkx(tae, id); ReselectLater(tae, id); },
+                actionDescription: $"Replace HKX of {AnimSlots.IdName(id)} (own clip)");
+        }
 
         /// <summary>
         /// Replaces the HKX of <paramref name="id"/> with <paramref name="bytes"/> (one DSAS global undo step; saved into the

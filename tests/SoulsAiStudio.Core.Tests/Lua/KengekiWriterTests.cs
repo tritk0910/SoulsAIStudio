@@ -259,4 +259,120 @@ public class KengekiWriterTests
         Assert.Contains(k.Branches, b => b.SpEffectIds.Contains(200200));
         Assert.Contains(k.Branches, b => b.SpEffectIds.Contains(200201));
     }
+
+    // Same shape as 711000_battle.lua: distance arms with weights, cooldowns, registrations, acts with Approach_Act_Flex.
+    private const string ActScript =
+        "Goal.Activate = function (self, ai, goal)\n" +                                   // 0
+        "    local probabilities = {}\n" +                                               // 1
+        "    local acts = {}\n" +                                                        // 2
+        "    local paramTbls = {}\n" +                                                   // 3
+        "    Common_Clear_Param(probabilities, acts, paramTbls)\n" +                     // 4
+        "    local distanceEnemy = ai:GetDist(TARGET_ENE_0)\n" +                         // 5
+        "    if self.Kengeki_Activate(self, ai, goal) then\n" +                          // 6
+        "        return\n" +                                                             // 7
+        "    end\n" +                                                                    // 8
+        "    if distanceEnemy >= 7 then\n" +                                             // 9
+        "        probabilities[2] = 30\n" +                                              // 10
+        "    elseif distanceEnemy > 3 then\n" +                                          // 11
+        "        probabilities[1] = 5\n" +                                               // 12
+        "    else\n" +                                                                   // 13
+        "        probabilities[1] = 10\n" +                                              // 14
+        "        probabilities[2] = 5\n" +                                               // 15
+        "    end\n" +                                                                    // 16
+        "    probabilities[1] = SetCoolTime(ai, goal, 3000, 15, probabilities[1], 1)\n" + // 17
+        "    acts[1] = REGIST_FUNC(ai, goal, self.Act01)\n" +                            // 18
+        "    acts[2] = REGIST_FUNC(ai, goal, self.Act02)\n" +                            // 19
+        "    local actAfter = REGIST_FUNC(ai, goal, self.ActAfter_AdjustSpace)\n" +      // 20
+        "    Common_Battle_Activate(ai, goal, probabilities, acts, actAfter, paramTbls)\n" + // 21
+        "end\n" +                                                                        // 22
+        "\n" +
+        "Goal.Act01 = function (ai, goal, paramTbl)\n" +
+        "    goal:AddSubGoal(GOAL_COMMON_AttackTunableSpin, 10, 3000, TARGET_ENE_0, 9999, 0, 0, 0, 0)\n" +
+        "end\n" +
+        "\n" +
+        "Goal.Act02 = function (ai, goal, paramTbl)\n" +
+        "    goal:AddSubGoal(GOAL_COMMON_AttackTunableSpin, 10, 3004, TARGET_ENE_0, 9999, 0, 0, 0, 0)\n" +
+        "end\n" +
+        "\n" +
+        "Goal.ActAfter_AdjustSpace = function (ai, goal, paramTbl)\n" +
+        "end\n" +
+        "\n" +
+        "Goal.Interrupt = function (self, ai, goal)\n" +
+        "    return false\n" +
+        "end\n";
+
+    [Fact]
+    public void Act_Analyze_SeesTheWeightedArmsOfActivate()
+    {
+        var t = KengekiWriter.Analyze(ActScript, GoalTableKind.Act);
+        Assert.Null(t.Error);
+        Assert.Equal("probabilities", t.WeightTable);
+        Assert.Equal("acts", t.FunctionTable);
+        Assert.Equal(new[] { 9, 11, 13 }, t.Branches.Select(b => b.Line));
+        Assert.Equal("distanceEnemy >= 7", t.Branches[0].Condition);
+        Assert.StartsWith("else", t.Branches[2].Condition);
+        Assert.Equal(new[] { 1, 2 }, t.Branches[2].Slots.OrderBy(s => s));
+        Assert.Equal(3, t.FirstFreeSlot);
+    }
+
+    [Fact]
+    public void Act_Add_WritesActApproachWeightsCooldownAndRegistration()
+    {
+        var r = KengekiWriter.Add(ActScript, new KengekiRequest(3,
+            new[] { new KengekiWeight(0, 20, ArmLine: 11), new KengekiWeight(0, 40, ArmLine: 13) }, new[] { 3010, 3011 },
+            CooldownSeconds: 10, Approach: new ApproachParams(StopDist: 4.5f, RunProbability: 50)), GoalTableKind.Act);
+        Assert.Null(r.Error);
+        Assert.Equal("Act03", r.FunctionName);
+        var l = r.Text.Split('\n');
+        Assert.Equal("        probabilities[3] = 20", l[Array.IndexOf(l, "    elseif distanceEnemy > 3 then") + 1]);
+        Assert.Equal("        probabilities[3] = 40", l[Array.IndexOf(l, "    else") + 1]);
+        int cool = Array.IndexOf(l, "    probabilities[3] = SetCoolTime(ai, goal, 3010, 10, probabilities[3], 1)");
+        Assert.Equal(cool - 1, Array.IndexOf(l, "    probabilities[1] = SetCoolTime(ai, goal, 3000, 15, probabilities[1], 1)"));
+        Assert.Equal(Array.IndexOf(l, "    acts[2] = REGIST_FUNC(ai, goal, self.Act02)") + 1, Array.IndexOf(l, "    acts[3] = REGIST_FUNC(ai, goal, self.Act03)"));
+        // after Act02, before ActAfter_AdjustSpace; spacing and parameters as the other acts
+        int fn = Array.IndexOf(l, "Goal.Act03 = function (ai, goal, paramTbl)");
+        Assert.Equal(fn, r.FunctionLine);
+        Assert.True(fn > Array.IndexOf(l, "Goal.Act02 = function (ai, goal, paramTbl)") && fn < Array.IndexOf(l, "Goal.ActAfter_AdjustSpace = function (ai, goal, paramTbl)"));
+        Assert.Equal(new[]
+        {
+            "    local stopDist = 4.5 - ai:GetMapHitRadius(TARGET_SELF)",
+            "    local canRunDist = 3 - ai:GetMapHitRadius(TARGET_SELF)",
+            "    local forceRunMinDist = 3 - ai:GetMapHitRadius(TARGET_SELF)",
+            "    local runProbability = 50",
+            "    local guardProbability = 0",
+            "    local walkLife = 2.5",
+            "    local runLife = 3",
+            "    Approach_Act_Flex(ai, goal, stopDist, canRunDist, forceRunMinDist, runProbability, guardProbability, walkLife, runLife)",
+            "    goal:AddSubGoal(GOAL_COMMON_ComboAttackTunableSpin, 10, 3010, TARGET_ENE_0, 9999, 0, 0, 0, 0)",
+            "    goal:AddSubGoal(GOAL_COMMON_ComboFinal, 10, 3011, TARGET_ENE_0, 9999, 0, 0)",
+            "    GetWellSpace_Odds = 100",
+            "    return GetWellSpace_Odds",
+            "end",
+        }, l[(fn + 1)..(fn + 14)]);
+        Assert.Null(LuaSyntaxChecker.Check(r.Text));
+        var after = KengekiWriter.Analyze(r.Text, GoalTableKind.Act);
+        Assert.Equal("Act03", after.BySlot[3].Function);
+        Assert.Contains(after.Branches, b => b.Condition.StartsWith("else") && b.Slots.Contains(3)); // one line lower now
+    }
+
+    [Fact]
+    public void Act_Add_AlwaysWeightGoesAfterTheArms()
+    {
+        var r = KengekiWriter.Add(ActScript, new KengekiRequest(3, new[] { new KengekiWeight(0, 15) }, new[] { 3010 }), GoalTableKind.Act);
+        Assert.Null(r.Error);
+        var l = r.Text.Split('\n');
+        int w = Array.IndexOf(l, "    probabilities[3] = 15");
+        Assert.True(w > Array.IndexOf(l, "    end") && w < Array.IndexOf(l, "    acts[1] = REGIST_FUNC(ai, goal, self.Act01)"));
+        Assert.Contains("GOAL_COMMON_AttackTunableSpin, 10, 3010", r.Text);
+    }
+
+    [Fact]
+    public void Kengeki_Add_CanApproachFirst()
+    {
+        var r = KengekiWriter.Add(Script, new KengekiRequest(4, new[] { new KengekiWeight(200211, 30) }, new[] { 3100 },
+            Approach: new ApproachParams()));
+        Assert.Null(r.Error);
+        Assert.Contains("Approach_Act_Flex(ai, goal, stopDist, canRunDist, forceRunMinDist, runProbability, guardProbability, walkLife, runLife)", r.Text);
+        Assert.Null(LuaSyntaxChecker.Check(r.Text));
+    }
 }

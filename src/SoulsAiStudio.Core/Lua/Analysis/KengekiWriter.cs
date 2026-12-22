@@ -2,6 +2,17 @@ using SoulsAiStudio.Core.Lua.Syntax;
 
 namespace SoulsAiStudio.Core.Lua.Analysis;
 
+/// <summary>Which weighted goal table of a battle script: the acts of <c>Goal.Activate</c> or the kengeki of <c>Goal.Kengeki_Activate</c>.</summary>
+public enum GoalTableKind { Kengeki, Act }
+
+/// <summary>
+/// <c>Approach_Act_Flex(ai, goal, stopDist, canRunDist, forceRunMinDist, runProbability, guardProbability, walkLife, runLife)</c>
+/// (aicommon) before the attack: walk / run to the target until <see cref="StopDist"/>. Distances are written as
+/// <c>N - ai:GetMapHitRadius(TARGET_SELF)</c>, as the game's scripts do.
+/// </summary>
+public sealed record ApproachParams(float StopDist = 3, float CanRunDist = 3, float ForceRunMinDist = 3, int RunProbability = 100,
+    int GuardProbability = 0, float WalkLife = 2.5f, float RunLife = 3);
+
 /// <summary><c>F[slot] = REGIST_FUNC(ai, goal, self.Name)</c> in <c>Goal.Kengeki_Activate</c> (0-based line).</summary>
 public sealed record KengekiRegistration(int Slot, string Function, int Line);
 
@@ -43,7 +54,7 @@ public readonly record struct KengekiWeight(int SpEffectId, int Weight, int ArmL
 /// <param name="GoalType">Null: <c>GOAL_COMMON_ComboRepeat</c> for each anim but the last, <c>GOAL_COMMON_ComboFinal</c> for the last.</param>
 /// <param name="CooldownSeconds">0: no <c>SetCoolTime</c> line.</param>
 public sealed record KengekiRequest(int Slot, IReadOnlyList<KengekiWeight> Weights, IReadOnlyList<int> Anims,
-    string? GoalType = null, int CooldownSeconds = 0);
+    string? GoalType = null, int CooldownSeconds = 0, ApproachParams? Approach = null);
 
 /// <summary>Result of <see cref="KengekiWriter.Add"/>: the new text (unchanged on error) and the line of the new function.</summary>
 public sealed record KengekiEdit(string Text, string FunctionName, int FunctionLine, string? Error = null);
@@ -67,6 +78,13 @@ public static class KengekiWriter
     public const int MaxSlot = 50; // common_battle_func: local f0_local0 = 50 (Common_Clear_Param / Common_Kengeki_Activate loop 1..50)
     public const string ActivateName = "Kengeki_Activate";
 
+    /// <summary>What differs between the two tables: the activate function, the aicommon call ending it, the function names.</summary>
+    private sealed record KindInfo(string Activate, string Call, string Prefix, GoalGroup Group, string What);
+
+    private static KindInfo Info(GoalTableKind k) => k == GoalTableKind.Act
+        ? new("Activate", "Common_Battle_Activate", "Act", GoalGroup.Act, "act")
+        : new(ActivateName, "Common_Kengeki_Activate", "Kengeki", GoalGroup.Kengeki, "kengeki");
+
     private sealed record Insert(int BeforeLine, string[] Lines);
 
     /// <summary>if/elseif at <paramref name="KeyIdx"/>, its <c>then</c>, the token ending the arm; the SpEffects its condition tests.</summary>
@@ -79,6 +97,7 @@ public static class KengekiWriter
         public required List<string> Lines;
         public required string Nl;
         public required IReadOnlyList<GoalFunction> Outline;
+        public required KindInfo Kind;
         public GoalFunction? Activate;
         public string Self = "self", Ai = "ai", Goal = "goal";
         public int From, To;
@@ -90,25 +109,26 @@ public static class KengekiWriter
         public int ChainStopIdx = -1;
     }
 
-    public static KengekiTable Analyze(string src)
+    public static KengekiTable Analyze(string src, GoalTableKind kind = GoalTableKind.Kengeki)
     {
-        var p = Parse(src);
+        var p = Parse(src, kind);
         return Table(p);
     }
 
-    public static KengekiEdit Add(string src, KengekiRequest req)
+    public static KengekiEdit Add(string src, KengekiRequest req, GoalTableKind kind = GoalTableKind.Kengeki)
     {
-        var p = Parse(src);
+        var p = Parse(src, kind);
         var table = Table(p);
-        string name = $"Kengeki{req.Slot:00}";
+        var K = p.Kind;
+        string name = $"{K.Prefix}{req.Slot:00}";
         KengekiEdit Fail(string why) => new(src, name, -1, why);
         if (table.Error != null) return Fail(table.Error);
-        if (req.Slot is < 1 or > MaxSlot) return Fail($"The slot must be 1–{MaxSlot}: Common_Kengeki_Activate only reads slots 1–{MaxSlot}.");
+        if (req.Slot is < 1 or > MaxSlot) return Fail($"The slot must be 1–{MaxSlot}: {K.Call} only reads slots 1–{MaxSlot}.");
         if (table.BySlot.TryGetValue(req.Slot, out var taken))
             return Fail($"Slot {req.Slot} already runs Goal.{taken.Function} (line {taken.Line + 1}).");
         if (p.Outline.Any(g => g.Name == name)) return Fail($"Goal.{name} already exists in this script.");
         if (req.Anims.Count == 0) return Fail("Add at least one animation.");
-        if (req.Weights.Count == 0) return Fail("Pick at least one kengeki SpEffect.");
+        if (req.Weights.Count == 0) return Fail(kind == GoalTableKind.Act ? "Pick at least one branch (or Always)." : "Pick at least one kengeki SpEffect.");
         if (req.Weights.Any(w => w.Weight <= 0)) return Fail("Weights must be above 0.");
         // Resolve every weight to its arm (null = a new arm) before writing anything.
         var placed = new List<(KengekiWeight W, Arm? Arm)>();
@@ -117,7 +137,7 @@ public static class KengekiWriter
             Arm? arm = w.ArmLine >= 0
                 ? p.Arms.FirstOrDefault(a => p.T[a.KeyIdx].Line == w.ArmLine)
                 : p.Arms.FirstOrDefault(a => a.Ids.Contains(w.SpEffectId));
-            if (w.ArmLine >= 0 && arm == null) return Fail($"Line {w.ArmLine + 1} is not a kengeki SpEffect branch (the script changed?).");
+            if (w.ArmLine >= 0 && arm == null) return Fail($"Line {w.ArmLine + 1} is not a {K.What} branch (the script changed?).");
             placed.Add((w, arm));
         }
         if (placed.Where(x => x.Arm != null).GroupBy(x => x.Arm).Any(g => g.Count() > 1)
@@ -130,17 +150,54 @@ public static class KengekiWriter
         var inserts = new List<Insert>();
         string W = p.W!, F = p.F!;
 
-        // ---- 1. Goal.KengekiNN after the last kengeki function ----
-        var lastKengeki = p.Outline.Where(g => g.Group == GoalGroup.Kengeki && g.Name != ActivateName).MaxBy(g => g.EndLine) ?? p.Activate!;
-        string fIndent = Indent(lines, lastKengeki.Line);
-        var fn = new List<string> { "", $"{fIndent}Goal.{name} = function(ai, goal, _)", $"{fIndent}{unit}goal:ClearSubGoal()" };
+        // ---- 1. Goal.KengekiNN / Goal.ActNN after the last function of its kind ----
+        bool act = kind == GoalTableKind.Act;
+        var lastFn = p.Outline.Where(g => g.Group == K.Group && g.Name != K.Activate
+                                          && (!act || g.Name.Length > 3 && char.IsDigit(g.Name[3]))).MaxBy(g => g.EndLine) ?? p.Activate!;
+        string fIndent = Indent(lines, lastFn.Line);
+        var fn = new List<string> { "" };
+        string ai = "ai", goal = "goal";
+        if (act)
+        {
+            // Acts: same parameter names and "function (" spacing as the acts already there (Goal.Act01 = function (ai, goal, paramTbl)).
+            var prm = lastFn != p.Activate ? lastFn.Parameters.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>();
+            if (prm.Length < 2) prm = new[] { "ai", "goal", "paramTbl" };
+            (ai, goal) = (prm[0], prm[1]);
+            string sp = lastFn != p.Activate && lines[lastFn.Line].Contains("function (", StringComparison.Ordinal) ? " " : "";
+            fn.Add($"{fIndent}Goal.{name} = function{sp}({string.Join(", ", prm)})");
+        }
+        else fn.AddRange(new[] { $"{fIndent}Goal.{name} = function(ai, goal, _)", $"{fIndent}{unit}goal:ClearSubGoal()" });
+        if (req.Approach is { } a)
+        {
+            string In(float v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            string body = fIndent + unit;
+            fn.Add($"{body}local stopDist = {In(a.StopDist)} - {ai}:GetMapHitRadius(TARGET_SELF)");
+            fn.Add($"{body}local canRunDist = {In(a.CanRunDist)} - {ai}:GetMapHitRadius(TARGET_SELF)");
+            fn.Add($"{body}local forceRunMinDist = {In(a.ForceRunMinDist)} - {ai}:GetMapHitRadius(TARGET_SELF)");
+            fn.Add($"{body}local runProbability = {a.RunProbability}");
+            fn.Add($"{body}local guardProbability = {a.GuardProbability}");
+            fn.Add($"{body}local walkLife = {In(a.WalkLife)}");
+            fn.Add($"{body}local runLife = {In(a.RunLife)}");
+            fn.Add($"{body}Approach_Act_Flex({ai}, {goal}, stopDist, canRunDist, forceRunMinDist, runProbability, guardProbability, walkLife, runLife)");
+        }
         for (int i = 0; i < req.Anims.Count; i++)
         {
-            string type = req.GoalType ?? (i == req.Anims.Count - 1 ? "GOAL_COMMON_ComboFinal" : "GOAL_COMMON_ComboRepeat");
-            fn.Add($"{fIndent}{unit}goal:AddSubGoal({type}, 10, {req.Anims[i]}, TARGET_ENE_0, 9999, 0, 0)");
+            bool lastAnim = i == req.Anims.Count - 1;
+            string type = req.GoalType ?? (!act ? (lastAnim ? "GOAL_COMMON_ComboFinal" : "GOAL_COMMON_ComboRepeat")
+                : req.Anims.Count == 1 ? "GOAL_COMMON_AttackTunableSpin"
+                : i == 0 ? "GOAL_COMMON_ComboAttackTunableSpin" : lastAnim ? "GOAL_COMMON_ComboFinal" : "GOAL_COMMON_ComboRepeat");
+            // TunableSpin goals take turnTime, turnFaceAngle after the success distance (as Goal.Act02 writes them).
+            string args = act && type.EndsWith("TunableSpin", StringComparison.Ordinal) ? "9999, 0, 0, 0, 0" : "9999, 0, 0";
+            fn.Add($"{fIndent}{unit}{goal}:AddSubGoal({type}, 10, {req.Anims[i]}, TARGET_ENE_0, {args})");
+        }
+        if (act)
+        {
+            // what the act hands to ActAfter_AdjustSpace (Common_Battle_Activate): the odds of spacing out afterwards
+            fn.Add($"{fIndent}{unit}GetWellSpace_Odds = 100");
+            fn.Add($"{fIndent}{unit}return GetWellSpace_Odds");
         }
         fn.Add($"{fIndent}end");
-        inserts.Add(new Insert(lastKengeki.EndLine + 1, fn.ToArray()));
+        inserts.Add(new Insert(lastFn.EndLine + 1, fn.ToArray()));
 
         // ---- 2. weights in the SpEffect arms (before any cooldown line: SetCoolTime reads the weight) ----
         var newArms = new List<KengekiWeight>();
@@ -158,7 +215,7 @@ public static class KengekiWriter
         if (newArms.Count > 0)
         {
             if (p.SpVar == null)
-                return Fail("Goal.Kengeki_Activate has no `local x = ReturnKengekiSpecialEffect(...)` to branch on.");
+                return Fail(act ? "Acts are only added to the branches already there (or Always)." : "Goal.Kengeki_Activate has no `local x = ReturnKengekiSpecialEffect(...)` to branch on.");
             if (p.Arms.Count > 0)
             {
                 var stop = p.T[p.ChainStopIdx];
@@ -207,22 +264,22 @@ public static class KengekiWriter
         // Bottom-up so line numbers stay valid; inserts at the same line keep the order they were made in.
         foreach (var (ins, _) in inserts.Select((x, i) => (x, i)).OrderByDescending(x => x.x.BeforeLine).ThenByDescending(x => x.i))
             lines.InsertRange(Math.Min(ins.BeforeLine, lines.Count), ins.Lines);
-        int fnLine = lines.FindIndex(l => l.TrimStart().StartsWith($"Goal.{name} = function(", StringComparison.Ordinal));
+        int fnLine = lines.FindIndex(l => l.TrimStart().StartsWith($"Goal.{name} = function", StringComparison.Ordinal));
         return new KengekiEdit(string.Join(p.Nl, lines), name, fnLine);
     }
 
     // ---------------------------------------------------------------- parsing
 
-    private static Parsed Parse(string src)
+    private static Parsed Parse(string src, GoalTableKind kind)
     {
         var all = LuaLexer.Tokenize(src);
         string nl = src.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var p = new Parsed
         {
             Src = src, T = all.Where(x => x.Kind != LuaTokenKind.Comment).ToList(), Lines = src.Split(nl).ToList(), Nl = nl,
-            Outline = GoalOutline.Build(src, all),
+            Outline = GoalOutline.Build(src, all), Kind = Info(kind),
         };
-        p.Activate = p.Outline.FirstOrDefault(g => g.Name == ActivateName);
+        p.Activate = p.Outline.FirstOrDefault(g => g.Name == p.Kind.Activate);
         if (p.Activate == null) return p;
         var prm = p.Activate.Parameters.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (prm.Length >= 3) { p.Self = prm[0]; p.Ai = prm[1]; p.Goal = prm[2]; }
@@ -234,11 +291,11 @@ public static class KengekiWriter
         for (int j = p.From; j <= p.To; j++)
         {
             // sp = ReturnKengekiSpecialEffect(
-            if (p.SpVar == null && t[j].Kind == LuaTokenKind.Identifier && j + 2 <= p.To && t[j + 1].Is(src, "=")
+            if (p.Kind.Group == GoalGroup.Kengeki && p.SpVar == null && t[j].Kind == LuaTokenKind.Identifier && j + 2 <= p.To && t[j + 1].Is(src, "=")
                 && t[j + 2].Is(src, "ReturnKengekiSpecialEffect"))
                 p.SpVar = t[j].Text(src).ToString();
             // Common_Kengeki_Activate ( a , b , W , F
-            if (t[j].Is(src, "Common_Kengeki_Activate") && j + 8 <= p.To && t[j + 1].Is(src, "("))
+            if (t[j].Is(src, p.Kind.Call) && j + 8 <= p.To && t[j + 1].Is(src, "("))
             {
                 int k = j + 2, commas = 0, depth = 0;
                 for (; k <= p.To && commas < 2; k++)
@@ -308,6 +365,39 @@ public static class KengekiWriter
                 p.Arms.Add(new Arm(ids, cond, simple, j, then, Scan(src, t, then + 1, p.To, stopAtElseif: true)));
                 if (p.ChainStopIdx < 0) p.ChainStopIdx = Scan(src, t, then + 1, p.To, stopAtElseif: false);
             }
+
+        // Acts: every if / elseif / else arm of Goal.Activate that sets act weights (distance bands, SpEffect checks, …).
+        if (p.Kind.Group == GoalGroup.Act)
+        {
+            var condByEnd = new Dictionary<int, string>(); // token ending an arm → its condition, to name the else after it
+            for (int j = p.From; j < p.To; j++)
+            {
+                bool isElse = t[j].Is(src, "else");
+                if (!(isElse || t[j].Is(src, "if") || t[j].Is(src, "elseif"))) continue;
+                int then = isElse ? j : -1;
+                if (!isElse)
+                {
+                    int parens = 0;
+                    for (int k = j + 1; k <= p.To; k++)
+                    {
+                        var s = t[k].Text(src);
+                        if (s is "(" or "[" or "{") parens++;
+                        else if (s is ")" or "]" or "}") parens--;
+                        else if (parens == 0 && t[k].Kind == LuaTokenKind.Keyword && s is not ("and" or "or" or "not" or "nil" or "true" or "false"))
+                        { if (s is "then") then = k; break; }
+                    }
+                    if (then < 0) continue;
+                }
+                int end = Scan(src, t, then + 1, p.To, stopAtElseif: true);
+                string cond = isElse
+                    ? "else" + (condByEnd.TryGetValue(j, out var before) ? $" (not: {before})" : "")
+                    : string.Join(' ', src[t[j + 1].Start..(t[then - 1].Start + t[then - 1].Length)].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                if (!isElse) condByEnd[end] = cond;
+                int fromLine = t[then].Line, toLine = t[end].Line;
+                if (!p.WeightLines.Any(w => !w.Cool && w.Line >= fromLine && w.Line < toLine)) continue;
+                p.Arms.Add(new Arm(new List<int>(), cond, false, j, then, end));
+            }
+        }
         return p;
     }
 
@@ -316,9 +406,9 @@ public static class KengekiWriter
         var warnings = new List<string>();
         KengekiTable Err(string e) => new(e, p.SpVar, p.W, p.F, p.Regs, new Dictionary<int, KengekiRegistration>(),
             Array.Empty<KengekiBranch>(), new HashSet<int>(), warnings);
-        if (p.Activate == null) return Err("This script has no Goal.Kengeki_Activate.");
+        if (p.Activate == null) return Err($"This script has no Goal.{p.Kind.Activate}.");
         if (p.W == null || p.F == null)
-            return Err("Goal.Kengeki_Activate doesn't end with Common_Kengeki_Activate(ai, goal, weights, functions, …).");
+            return Err($"Goal.{p.Kind.Activate} doesn't end with {p.Kind.Call}(ai, goal, weights, functions, …).");
 
         var bySlot = new Dictionary<int, KengekiRegistration>();
         foreach (var r in p.Regs)
@@ -330,7 +420,7 @@ public static class KengekiWriter
         var defined = p.Outline.Select(g => g.Name).ToHashSet();
         foreach (var r in bySlot.Values.OrderBy(r => r.Slot))
         {
-            if (r.Slot is < 1 or > MaxSlot) warnings.Add($"Slot {r.Slot} (line {r.Line + 1}) is outside 1–{MaxSlot}: Common_Kengeki_Activate never picks it.");
+            if (r.Slot is < 1 or > MaxSlot) warnings.Add($"Slot {r.Slot} (line {r.Line + 1}) is outside 1–{MaxSlot}: {p.Kind.Call} never picks it.");
             if (!defined.Contains(r.Function)) warnings.Add($"Slot {r.Slot}: Goal.{r.Function} is not defined in this script (line {r.Line + 1}).");
         }
         foreach (var w in p.WeightLines.Where(w => w.Weight > 0 && !bySlot.ContainsKey(w.Slot)).GroupBy(w => w.Slot).OrderBy(g => g.Key))
@@ -342,7 +432,7 @@ public static class KengekiWriter
 
         var used = new HashSet<int>(p.Regs.Select(r => r.Slot).Concat(p.WeightLines.Select(w => w.Slot)));
         foreach (var g in p.Outline)
-            if (g.Name.StartsWith("Kengeki", StringComparison.Ordinal) && int.TryParse(g.Name.AsSpan(7), out int n)) used.Add(n);
+            if (g.Name.StartsWith(p.Kind.Prefix, StringComparison.Ordinal) && int.TryParse(g.Name.AsSpan(p.Kind.Prefix.Length), out int n)) used.Add(n);
         int free = Enumerable.Range(1, MaxSlot).FirstOrDefault(s => !used.Contains(s), -1);
         return new KengekiTable(null, p.SpVar, p.W, p.F, p.Regs, bySlot, branches, used, warnings) { FirstFreeSlot = free };
     }

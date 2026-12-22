@@ -538,7 +538,7 @@
     <s32 assert="0" />
     <s32 assert="0" />
   </action>
-  <action id="129" name="PlaySound_BySlot">
+  <action id="129" name="PlaySound_ByStateInfo">
     <s32 name="SoundType">
       <entry name="0: (a) Environment" value="0" />
       <entry name="1: (c) Character" value="1" />

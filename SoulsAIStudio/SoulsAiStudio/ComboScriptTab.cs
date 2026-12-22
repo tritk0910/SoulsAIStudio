@@ -23,7 +23,9 @@ namespace SoulsAiStudio.App
             "# The word before the anim id says how the PREVIOUS anim ends:\n" +
             "#   EnemyComboAtk   = at its \"End If AI ComboAttack Queued\" block (JumpTable 23),\n" +
             "#                     like GOAL_COMMON_ComboRepeat / ComboFinal in the Lua\n" +
-            "#   SpEffect <id>   = at its SpEffect <id> event (Goal.Interrupt branch)\n" +
+            "#   EndureAttack    = at its JumpTable 122 block after its hit, like GOAL_COMMON_EndureAttack\n" +
+            "#   SpEffect <id>   = at its SpEffect <id> event (Goal.Interrupt arm starting with AttackImmediateAction)\n" +
+            "#   SpEffect <id> ComboRepeat / EndureAttack = arm starting with that goal: at the first block 23 / 122 after the SpEffect\n" +
             "#   NoCancel        = it plays to its end\n" +
             "# The last anim always plays to its end (with Loop: it is cut like line 1 and the combo restarts).\n" +
             "EnemyComboAtk 3000\n" +
@@ -347,16 +349,20 @@ namespace SoulsAiStudio.App
                 {
                     var h = _handlerFor(sp);
                     if (h == null || h.DependsOnDistance) continue;
-                    var chain = ComboSequence.Flatten(h.Body, _ => 0).Select(x => ComboScript.FormatAnimId(_app.TaeAnimId(x.AnimId))).ToList();
+                    var steps = ComboSequence.Flatten(h.Body, _ => 0);
+                    var chain = steps.Select(x => ComboScript.FormatAnimId(_app.TaeAnimId(x.AnimId))).ToList();
                     if (chain.Count == 0) continue;
+                    // The keyword says how the previous anim ends: at its JumpTable 122 when this one is an EndureAttack.
+                    string Kw(int i) => steps[i].IsEndureAttack ? "EndureAttack" : "EnemyComboAtk";
                     var sb = new System.Text.StringBuilder();
                     sb.Append($"# SpEffect interrupt, from your files:\n");
                     sb.Append($"# {anim} has a SpEffect {_app.SpEffectText(sp)} event at frame {frame:0}. Goal.Interrupt (line {h.Line + 1}) handles it")
                       .Append(ComboSequence.ContainsClear(h.Body) ? " with ClearSubGoal + a new combo,\n" : " with a new combo,\n");
                     sb.Append($"# so {anim} is cut at frame {frame:0} and {string.Join(" → ", chain)} plays next.\n");
                     sb.Append($"EnemyComboAtk {anim}\n");
-                    sb.Append($"SpEffect {sp} {chain[0]}\n");
-                    foreach (string next in chain.Skip(1)) sb.Append($"EnemyComboAtk {next}\n");
+                    string mode = steps[0].InterruptCutFlag switch { ComboScript.EnemyComboAtkFlag => " ComboRepeat", ComboScript.EndureAttackFlag => " EndureAttack", _ => "" };
+                    sb.Append($"SpEffect {sp}{mode} {chain[0]}\n");
+                    for (int i = 1; i < chain.Count; i++) sb.Append($"{Kw(i)} {chain[i]}\n");
                     return sb.ToString();
                 }
             }
@@ -378,8 +384,10 @@ namespace SoulsAiStudio.App
                     foreach (var (kw, what) in new[]
                     {
                         ("EnemyComboAtk 3001", "previous anim is cut at its \"End If AI ComboAttack Queued\" block (JumpTable 23)"),
-                        ("SpEffect 5060030 3060", "previous anim is cut where its SpEffect 5060030 event starts (Goal.Interrupt)"),
+                        ("EndureAttack 3003", "previous anim is cut at its JumpTable 122 block, as GOAL_COMMON_EndureAttack (the short 122 window before the anim's first hit is skipped)"),
+                        ("SpEffect 5060030 3060", "previous anim is cut where its SpEffect 5060030 event starts (Goal.Interrupt arm starting with AttackImmediateAction)"),
                         ("SpEffect 5358@30 3049", "same, but cut at frame 30 inside that SpEffect's active window (e.g. when a distance check passes)"),
+                        ("SpEffect 3549793 EndureAttack 3052", "the arm starts with an EndureAttack: the previous anim goes on to its first JumpTable 122 from the SpEffect on (ComboRepeat: its first block 23 from the SpEffect on)"),
                         ("NoCancel 3016", "previous anim plays to its end"),
                         ("EnemyAtk / PlayerRH / … / JumpTable 86", "other JumpTable flags (DSAS 4.9.9 names)"),
                     })

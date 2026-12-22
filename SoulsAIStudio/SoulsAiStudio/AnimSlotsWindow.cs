@@ -723,8 +723,19 @@ namespace SoulsAiStudio.App
             if (ImGui.SmallButton("Selected##rep") && _snap!.SelectedId >= 0) _repId = AnimSlots.IdName(_snap.SelectedId);
             int? id = ParseId(_repId);
             bool hasOwn = id is int i0 && _snap!.HkxIds.Contains(i0);
+            var entry = id is int ie ? _snap!.Entries.FirstOrDefault(x => x.Id == ie) : null;
+            bool canReplace = hasOwn || entry != null;
             if (id is int i1) ImGui.TextDisabled(Describe(i1));
-            if (id != null && !hasOwn) ImGui.TextColored(Theme.Warn, "This animation has no HKX file of its own in the anibnd (nothing to replace; use Add).");
+            ImGui.PushTextWrapPos(0);
+            if (id != null && entry == null && !hasOwn) ImGui.TextColored(Theme.Warn, "No animation with this id in the anibnd: use Add for a new slot.");
+            else if (id != null && !hasOwn)
+                ImGui.TextColored(Theme.Warn, entry!.Kind switch
+                {
+                    AnimHeaderKind.OverrideHkx => $"It plays {AnimSlots.IdName(entry.RefId)}'s HKX now. Replace gives it this clip as its own HKX; the Override HKX is removed, its events stay.",
+                    AnimHeaderKind.ImportOther => $"It imports {AnimSlots.IdName(entry.RefId)} now. Replace gives it this clip as its own HKX and makes it a plain entry: it keeps only its own events, not the imported ones.",
+                    _ => "It has no HKX file of its own yet: Replace adds this clip as its HKX.",
+                });
+            ImGui.PopTextWrapPos();
 
             ImGui.Spacing();
             ImGui.TextDisabled("New .hkx file (already retargeted to this character's skeleton)");
@@ -739,7 +750,7 @@ namespace SoulsAiStudio.App
 
             bool blocking = _repProblems.Any(p => p.StartsWith("Not a Havok") || p.StartsWith("Could not read") || p.Contains("no animation") || p.Contains("skeleton has"));
             ImGui.Spacing();
-            ImGui.BeginDisabled(!hasOwn || _repBytes == null || blocking);
+            ImGui.BeginDisabled(!canReplace || _repBytes == null || blocking);
             if (ImGui.Button(id is int rid ? $"Replace {AnimSlots.IdName(rid)}" : "Replace")) DoReplace(id!.Value);
             ImGui.EndDisabled();
             if (blocking) ImGui.TextColored(Theme.Error, "This file can't be used on this character (see above).");
@@ -782,7 +793,16 @@ namespace SoulsAiStudio.App
         {
             try
             {
-                var old = AnimSlotsBridge.CurrentHkx(id) ?? throw new InvalidOperationException($"{AnimSlots.IdName(id)} has no HKX file of its own.");
+                var old = AnimSlotsBridge.CurrentHkx(id);
+                if (old == null)
+                {
+                    // No HKX of its own (missing, Override HKX, Import Other Anim): add one; nothing to back up.
+                    var added = _app.PrepareImportedHkx(_repBytes!, out string? addNote);
+                    AnimSlotsBridge.ApplyGiveOwnHkx(id, added);
+                    _app.Notify($"{AnimSlots.IdName(id)} now has its own HKX.{(addNote != null ? " " + addNote : "")} Not saved into the anibnd yet: Ctrl+S (it backs the anibnd up first).");
+                    _snap = AnimSlotsBridge.Read();
+                    return;
+                }
                 // Backup first: if this fails nothing was changed.
                 string dir = _app.Project?.BackupDir is { Length: > 0 } b ? Path.Combine(b, "replaced-hkx") : Path.Combine(SasSettings.UserDataDir, "replaced-hkx");
                 Directory.CreateDirectory(dir);

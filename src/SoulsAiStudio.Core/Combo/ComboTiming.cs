@@ -22,6 +22,9 @@ public sealed record ComboEventProfile(int ActionFlagType, int ActionFlagOffset,
         e.Type == EarlyCancelType && e.Params.Length >= EarlyCancelFlagOffset + 2 ? BitConverter.ToInt16(e.Params, EarlyCancelFlagOffset) : null;
 
     public bool IsInfinite(TaeEventData e) => e.EndFrame >= InfiniteEndFrame;
+
+    /// <summary>Event types that start an attack: AttackBehavior 1, Bullet 2 / 4 (midair), CommonBehavior 5.</summary>
+    public IReadOnlyList<int> AttackTypes { get; init; } = new[] { 1, 2, 4, 5 };
 }
 
 /// <summary>
@@ -67,6 +70,21 @@ public sealed record ComboBake(IReadOnlyList<ComboBakeSegment> Segments)
 
 public static class ComboTiming
 {
+    /// <summary>
+    /// As <see cref="FindCancel"/>, but windows before the anim's first attack (from <paramref name="fromFrame"/> on) are
+    /// skipped. For flags such as Sekiro's 122 (where a queued GOAL_COMMON_EndureAttack takes over, tested in game), which
+    /// usually also open a short window at the start of the anim, before its hit. No attack event: from fromFrame.
+    /// </summary>
+    public static CancelPoint FindCancelAfterAttack(IEnumerable<TaeEventData> events, int flag, float fromFrame = 0, ComboEventProfile? profile = null)
+    {
+        var p = profile ?? ComboEventProfile.Sekiro;
+        var list = events as IReadOnlyList<TaeEventData> ?? events.ToList();
+        float? attack = null;
+        foreach (var e in list)
+            if (p.AttackTypes.Contains(e.Type) && e.Frame >= fromFrame) attack = Math.Min(attack ?? e.Frame, e.Frame);
+        return FindCancel(list, flag, attack ?? fromFrame, p);
+    }
+
     /// <summary>
     /// Where the window of <paramref name="flag"/> opens from <paramref name="fromFrame"/> on (a window already open by then
     /// counts from that frame), and where an ActivateJumpTableEarly event naming the flag opens it sooner. As Smithbox's

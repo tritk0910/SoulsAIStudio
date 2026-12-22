@@ -249,9 +249,13 @@ namespace SoulsAiStudio.App
             }
         }
 
-        /// <summary>One anim to play and how it ends. ForcedCut/EndFrame (TAE frames) win over Cut.</summary>
+        /// <summary>
+        /// One anim to play and how it ends. ForcedCut/EndFrame (TAE frames) win over Cut. ThenFlag (with ForcedCut): the anim
+        /// goes on from ForcedCut to the first window of that JumpTable flag (a SpEffect interrupt whose arm starts with
+        /// ComboRepeat = 23 / EndureAttack = 122).
+        /// </summary>
         public sealed record ComboRequest(int AnimId, ComboCut Cut, float? ForcedCut = null, string? ForcedReason = null,
-            float? StartFrame = null, float? EndFrame = null);
+            float? StartFrame = null, float? EndFrame = null, int? ThenFlag = null);
 
         /// <summary>FlagType of the Sekiro JumpTable event (TAE type 0) "End If AI ComboAttack Queued".</summary>
         public const int JumpTableEventType = 0, ComboAttackQueuedFlag = 23;
@@ -331,6 +335,10 @@ namespace SoulsAiStudio.App
         public float? GetComboQueuedFrame(int animId) =>
             SoulsAiStudio.Core.Combo.ComboTiming.FindCancel(ComboEvents(animId), ComboAttackQueuedFlag).Get(ApplyEarlyCancels);
 
+        /// <summary>Where a queued GOAL_COMMON_EndureAttack takes over: the anim's JumpTable 122 window after its first hit. Null when none.</summary>
+        public float? GetEndureQueuedFrame(int animId) =>
+            SoulsAiStudio.Core.Combo.ComboTiming.FindCancelAfterAttack(ComboEvents(animId), SoulsAiStudio.Core.Combo.ComboScript.EndureAttackFlag).Get(ApplyEarlyCancels);
+
         /// <summary>Every TAE event of an anim in TAE frames (for combo timing). Empty if not loaded.</summary>
         public IReadOnlyList<TaeEventData> ComboEvents(int animId)
         {
@@ -368,13 +376,16 @@ namespace SoulsAiStudio.App
         }
 
         /// <summary>
-        /// Lua combo path: every anim except the last is cut at "End If AI ComboAttack Queued" (or its end), unless
-        /// <c>CutFrame</c> forces a SpEffect interrupt cut.
+        /// Lua combo path: every anim except the last is cut at "End If AI ComboAttack Queued" (or its end), or at its
+        /// JumpTable 122 when the next one is a GOAL_COMMON_EndureAttack, unless <c>CutFrame</c> forces a SpEffect interrupt cut.
         /// </summary>
-        public List<ComboPlan>? PlayCombo(IReadOnlyList<(int AnimId, float? CutFrame)> steps) =>
+        /// <param name="steps">ThenFlag: with CutFrame (a SpEffect interrupt), go on to the first window of that flag from there
+        /// (23 / 122 when the arm starts with ComboRepeat / EndureAttack; null = cut right there, AttackImmediateAction).</param>
+        public List<ComboPlan>? PlayCombo(IReadOnlyList<(int AnimId, float? CutFrame, bool EndureNext, int? ThenFlag)> steps) =>
             PlayCombo(steps.Select((s, i) => new ComboRequest(s.AnimId,
-                i < steps.Count - 1 ? ComboCut.ComboAttackQueued : ComboCut.NoCancel,
-                s.CutFrame, s.CutFrame != null ? "SpEffect interrupt" : null)).ToList());
+                i >= steps.Count - 1 ? ComboCut.NoCancel
+                : s.EndureNext ? new ComboCut(SoulsAiStudio.Core.Combo.ComboScript.EndureAttackFlag) : ComboCut.ComboAttackQueued,
+                s.CutFrame, s.CutFrame != null ? "SpEffect interrupt" : null, ThenFlag: s.CutFrame != null ? s.ThenFlag : null)).ToList());
 
         /// <summary>Resolves (and with <paramref name="play"/> plays) a combo. Null when no character is loaded.</summary>
         public List<ComboPlan>? PlayCombo(IReadOnlyList<ComboRequest> steps, bool play = true)
@@ -427,11 +438,33 @@ namespace SoulsAiStudio.App
                     }
                     else { end = win.Start; reason = $"SpEffect {Sp(sp)}{via}"; }
                 }
-                else if (req.Cut.JumpTableFlag >= 0)
+                // SpEffect interrupt whose arm starts with ComboRepeat / EndureAttack: the anim goes on to its first block 23 / 122
+                // from the SpEffect on (AttackImmediateAction cuts right at the SpEffect).
+                int? then = req.EndFrame != null ? null
+                    : req.ForcedCut != null ? req.ThenFlag
+                    : req.Cut.SpEffectId != null && req.Cut.JumpTableFlag >= 0 && !warn ? req.Cut.JumpTableFlag : null;
+                if (then is int tf)
+                {
+                    var after = SoulsAiStudio.Core.Combo.ComboTiming.FindCancel(ComboEvents(taeAnim, snap), tf, end);
+                    string tn = tf == ComboAttackQueuedFlag ? "ComboAttack Queued" : tf == SoulsAiStudio.Core.Combo.ComboScript.EndureAttackFlag ? "JumpTable 122" : $"JumpTable {tf}";
+                    if (after.Get(ApplyEarlyCancels) is float af)
+                    {
+                        reason += $", then {tn} @ f{af:0}";
+                        end = af;
+                        earlyCut = after.IsEarly(ApplyEarlyCancels);
+                    }
+                    else { reason += $", no {tn} after it → anim end"; end = total; warn = true; }
+                }
+                else if (req.Cut.JumpTableFlag >= 0 && req.EndFrame == null && req.ForcedCut == null && req.Cut.SpEffectId == null)
                 {
                     // Smithbox's rule: the window open from the step's start on, or sooner where event 300 opens it early.
-                    var cancel = SoulsAiStudio.Core.Combo.ComboTiming.FindCancel(ComboEvents(taeAnim, snap), req.Cut.JumpTableFlag, start);
-                    string name = req.Cut.JumpTableFlag == ComboAttackQueuedFlag ? "ComboAttack Queued" : $"JumpTable {req.Cut.JumpTableFlag}";
+                    // EndureAttack (122): skip the short window at the start of the anim, before its hit.
+                    bool endure = req.Cut.JumpTableFlag == SoulsAiStudio.Core.Combo.ComboScript.EndureAttackFlag;
+                    var cancel = endure
+                        ? SoulsAiStudio.Core.Combo.ComboTiming.FindCancelAfterAttack(ComboEvents(taeAnim, snap), req.Cut.JumpTableFlag, start)
+                        : SoulsAiStudio.Core.Combo.ComboTiming.FindCancel(ComboEvents(taeAnim, snap), req.Cut.JumpTableFlag, start);
+                    string name = req.Cut.JumpTableFlag == ComboAttackQueuedFlag ? "ComboAttack Queued"
+                        : endure ? "EndureAttack (JumpTable 122)" : $"JumpTable {req.Cut.JumpTableFlag}";
                     if (cancel.Get(ApplyEarlyCancels) is float jf)
                     {
                         end = jf;

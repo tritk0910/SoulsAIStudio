@@ -66,6 +66,24 @@ public class ComboSimulatorTests
     }
 
     [Fact]
+    public void InterruptCutFlag_ByTheArmsFirstGoal()
+    {
+        Assert.Equal(-1, new ComboStep(1, 3000, "GOAL_COMMON_AttackImmediateAction").InterruptCutFlag);
+        Assert.Equal(122, new ComboStep(1, 3052, "GOAL_COMMON_EndureAttack").InterruptCutFlag);
+        Assert.Equal(23, new ComboStep(1, 3026, "GOAL_COMMON_ComboRepeat").InterruptCutFlag);
+    }
+
+    [Fact]
+    public void QueuedFrame_UsesEndureFrameWhenTheNextStepIsEndureAttack()
+    {
+        var sim = new ComboSimulator(Table, _ => [], a => a == 3000 ? 20f : null, endureFrame: a => a == 3000 ? 34f : null);
+        Assert.Equal(20f, sim.QueuedFrame(3000, new ComboStep(1, 3001, "GOAL_COMMON_ComboRepeat")));
+        Assert.Equal(34f, sim.QueuedFrame(3000, new ComboStep(1, 3003, "GOAL_COMMON_EndureAttack")));
+        // no endure lookup given: ComboAttack Queued as before
+        Assert.Equal(20f, new ComboSimulator(Table, _ => [], a => 20f).QueuedFrame(3000, new ComboStep(1, 3003, "GOAL_COMMON_EndureAttack")));
+    }
+
+    [Fact]
     public void UnobservedSpEffect_NeverPicked()
     {
         // 100 handled ("always" arm) but its AddObserveSpecialEffectAttribute removed: Goal.Interrupt never sees it.

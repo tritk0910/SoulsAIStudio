@@ -12,6 +12,17 @@ public class ComboTimingTests(ITestOutputHelper output)
     private static TaeEventData Blend(float start, float end) => new(16, start, end, []);
 
     [Fact]
+    public void FindCancelAfterAttack_SkipsWindowBeforeTheHit()
+    {
+        // c1010 3000: 122 at f1–16 and f28–73, hitbox f20–24
+        TaeEventData[] ev = [Flag(122, 1, 16), new(1, 20, 24, new byte[16]), Flag(122, 28, 73)];
+        Assert.Equal(1f, ComboTiming.FindCancel(ev, 122).Normal);
+        Assert.Equal(28f, ComboTiming.FindCancelAfterAttack(ev, 122).Normal);
+        // no attack event: the first window
+        Assert.Equal(5f, ComboTiming.FindCancelAfterAttack([Flag(122, 5, 30)], 122).Normal);
+    }
+
+    [Fact]
     public void FindCancel_WindowOnly()
     {
         var c = ComboTiming.FindCancel([Flag(86, 5, 10), Flag(23, 20, 40)], 23);

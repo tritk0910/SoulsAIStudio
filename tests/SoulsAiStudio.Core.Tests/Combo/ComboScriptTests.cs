@@ -5,6 +5,30 @@ namespace SoulsAiStudio.Core.Tests.Combo;
 public class ComboScriptTests
 {
     [Fact]
+    public void SpEffectMode_SaysWhichBlockTheAnimGoesOnTo()
+    {
+        var r = ComboScript.Parse("EnemyComboAtk 3077\nSpEffect 3549793 EndureAttack 3052\nSpEffect 5@12 ComboRepeat 3001\nSpEffect 6 3002 4 20\n");
+        Assert.Empty(r.Diagnostics);
+        var own = r.OwnCuts(loop: false);
+        Assert.Equal(new ComboCut(122, 3549793), own[0]);
+        Assert.Equal(new ComboCut(23, 5, 12f), own[1]);
+        Assert.Equal(new ComboCut(-1, 6), own[2]);          // no mode: right at the SpEffect
+        Assert.Equal(4f, r.Steps[3].StartFrame);              // start/end frames still parse
+        Assert.Equal("SpEffect 3549793 EndureAttack", ComboScript.KeywordFor(own[0]));
+        Assert.Equal("SpEffect 5@12 ComboRepeat", ComboScript.KeywordFor(own[1]));
+        Assert.Equal("SpEffect 6", ComboScript.KeywordFor(own[2]));
+    }
+
+    [Fact]
+    public void EndureAttackKeyword_CutsAtFlag122()
+    {
+        var r = ComboScript.Parse("EnemyComboAtk 3000\nEndureAttack 3003\n");
+        Assert.Empty(r.Diagnostics);
+        Assert.Equal(ComboScript.EndureAttackFlag, r.OwnCuts(loop: false)[0].JumpTableFlag);
+        Assert.Equal("EndureAttack", ComboScript.KeywordFor(new ComboCut(122)));
+    }
+
+    [Fact]
     public void Dsas499Script_KeywordCutsPreviousAnim()
     {
         var r = ComboScript.Parse("EnemyComboAtk 3000\nEnemyComboAtk 3001\nNoCancel 3002\n");
