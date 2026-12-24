@@ -22,7 +22,8 @@ namespace SoulsAiStudio.App
     /// Also clips whose duration is a float bit off the exact (frames - 1) / fps (Sekiro crashes on them, on load or
     /// on an in-game reload); those have a "Fix" button that patches the duration in place (one global undo step, Ctrl+S saves).
     /// And clips another tool stored with THREECOMP48 rotations (not the game's own): "Re-encode" writes them again as
-    /// vanilla clips are (ClipEncoding).
+    /// vanilla clips are (ClipEncoding). Other tools' clips can crash the game with nothing in the file to show it, so
+    /// "Clips not from the game" lists every clip that differs from the game's copy, each with Re-encode.
     /// </summary>
     public sealed class AnimationChecksWindow
     {
@@ -92,6 +93,8 @@ namespace SoulsAiStudio.App
                 var issues = AnimationChecks.Check(inputs, Flag());
                 issues.AddRange(ClipIssues());
                 string? anibnd = _app.Bridge.LoadedAnibnd;
+                if (anibnd != _ranFor) _reencoded.Clear();
+                _modded = ModdedClips();
                 if (includeFile && anibnd != null && File.Exists(anibnd))
                     issues.AddRange(AnimationChecks.HkxWithoutTimeAct(anibnd));
                 _issues = issues.OrderBy(i => i.AnimId).ThenBy(i => i.Kind).ToList();
@@ -164,6 +167,65 @@ namespace SoulsAiStudio.App
         private string? _vanillaFor;
         private DateTime _vanillaStamp;
 
+        // Clips of the loaded anibnd that differ from (or are missing in) the game's copy; null when that copy isn't found.
+        private List<int>? _modded;
+        // Clips re-encoded in this window since the character was loaded (they stay "not from the game").
+        private readonly HashSet<int> _reencoded = new();
+        private readonly ConditionalWeakTable<byte[], byte[]> _sha = new();
+
+        /// <summary>HKX IDs (in memory) whose bytes are not the game's own file for that ID; null when the game's anibnd isn't found.</summary>
+        private List<int>? ModdedClips()
+        {
+            if (VanillaHashes() is not { } vanilla) return null;
+            var list = new List<int>();
+            foreach (int id in AnimSlotsBridge.HkxIds())
+            {
+                if (AnimSlotsBridge.CurrentHkx(id) is not { } bytes) continue;
+                var hash = _sha.GetValue(bytes, b => SHA256.HashData(b));
+                if (!(vanilla.TryGetValue(id, out var v) && v.AsSpan().SequenceEqual(hash))) list.Add(id);
+            }
+            list.Sort();
+            return list;
+        }
+
+        /// <summary>
+        /// Collapsed list of the clips that are not the game's own, each with Re-encode: a clip another tool wrote can
+        /// crash Sekiro even when every check above passes (c5400 a100_003027, 2026-12-24), and nothing in the file shows it.
+        /// </summary>
+        private void ModdedSection()
+        {
+            if (_modded == null || _ranFor != _app.Bridge.LoadedAnibnd) return;
+            if (!ImGui.CollapsingHeader($"Clips not from the game ({_modded.Count})##sas_chk_modded")) return;
+            ImGui.Indent();
+            ImGui.TextWrapped("Clips that differ from the game's own file: imported, edited or written by another tool. "
+                              + "A clip another tool wrote can crash Sekiro on load even when every check passes; re-encoding it with this app "
+                              + "fixed such a crash. If the game crashes after you added clips, re-encode the ones that came from another tool. "
+                              + "Each re-encode moves the motion by up to ~0.12° / ~1.5 mm, so don't repeat it on clips this app already wrote.");
+            if (_modded.Count > 0)
+            {
+                var pending = _modded.Where(id => !_reencoded.Contains(id)).ToList();
+                if (pending.Count > 0 && ImGui.Button($"Re-encode all not yet re-encoded ({pending.Count})##sas_chk_modall"))
+                    _fixStatus = ReEncode(pending.Select(id => (long)id).ToList());
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Decodes each clip and writes it again with this app's encoder (THREECOMP40, exact timing).\nBinding, annotations and root motion are kept. One undo step (Ctrl+Shift+Z); Ctrl+S saves.");
+                float h = Math.Min(_modded.Count, 8) * ImGui.GetFrameHeightWithSpacing() + 4;
+                if (ImGui.BeginChild("##sas_chk_modlist", new System.Numerics.Vector2(0, h), true))
+                {
+                    foreach (int id in _modded)
+                    {
+                        if (ImGui.SmallButton($"Re-encode##sas_chk_mod{id}")) { _fixStatus = ReEncode(new[] { (long)id }); break; }
+                        ImGui.SameLine();
+                        if (ImGui.Selectable($"{AnimationChecks.FormatId(id)}##sas_chk_modsel{id}", false, ImGuiSelectableFlags.AllowItemOverlap, new System.Numerics.Vector2(110, 0))) Select(id);
+                        ImGui.SameLine();
+                        ImGui.TextDisabled(_reencoded.Contains(id) ? "re-encoded (not saved until Ctrl+S)" : _vanilla?.ContainsKey(id) == true ? "differs from the game's clip" : "not in the game's anibnd");
+                    }
+                }
+                ImGui.EndChild();
+            }
+            ImGui.Unindent();
+            ImGui.Separator();
+        }
+
         /// <summary>Patches the duration of these clips (one undo step). Returns a status line.</summary>
         private string FixTiming(IReadOnlyList<long> ids)
         {
@@ -223,6 +285,7 @@ namespace SoulsAiStudio.App
             {
                 string what = files.Count == 1 ? AnimationChecks.FormatId(files[0].Item1) : $"{files.Count} clips";
                 AnimSlotsBridge.ApplyReplaceMany(files, $"Re-encode {what}");
+                foreach (var (fid, _) in files) _reencoded.Add(fid);
                 var done = files.Select(f => (long)f.Item1).ToHashSet();
                 _issues?.RemoveAll(i => i.Kind is AnimIssueKind.ForeignEncoding or AnimIssueKind.ClipTiming && done.Contains(i.AnimId));
             }
@@ -232,10 +295,13 @@ namespace SoulsAiStudio.App
         }
 
         /// <summary>
-        /// For an HKX coming from outside the anibnd (Replace / Add): when another tool stored it with THREECOMP48
-        /// rotations (and it isn't one of the game's own clips of this character) it is re-encoded, which also makes
-        /// its timing exact; otherwise a duration that is off is fixed. Returns the bytes to use (the input when
-        /// nothing was needed or the file can't be handled) and a note for the user, or null when nothing changed.
+        /// For an HKX coming from outside the anibnd (Replace / Add): unless it is one of the game's own clips of this
+        /// character, it is decoded and re-encoded with this app's encoder, which also makes its timing exact. Clips
+        /// other tools wrote crashed Sekiro on load even when every check passed: THREECOMP48 ones (c7400, 2026-12),
+        /// and a THREECOMP40 one with exact timing whose only difference from the re-encoded file was its spline data
+        /// (Severance c5400 a100_003027, 2026-12-24: the re-encoded clip loaded). When the clip can't be decoded a
+        /// duration that is off is still fixed. Returns the bytes to use (the input when nothing was needed or the file
+        /// can't be handled) and a note for the user, or null when nothing changed.
         /// </summary>
         public byte[] PrepareImported(byte[] bytes, out string? note)
         {
@@ -244,20 +310,21 @@ namespace SoulsAiStudio.App
             {
                 var src = AnimEditBridge.Source();
                 var health = ClipEncoding.Inspect(SekiroAnimSource.Game, bytes, src?.Compendium);
-                if (health.ThreeComp48Tracks > 0)
+                var hash = SHA256.HashData(bytes);
+                if (VanillaHashes()?.Values.Any(v => v.AsSpan().SequenceEqual(hash)) == true)
+                    return bytes; // the game's own clip: leave it as it is
+                if (src?.ReadClip(bytes) is { } clip)
                 {
-                    var hash = SHA256.HashData(bytes);
-                    if (VanillaHashes()?.Values.Any(v => v.AsSpan().SequenceEqual(hash)) == true)
-                        return bytes; // the game's own clip: leave it as it is
-                    if (src?.ReadClip(bytes) is { } clip)
-                    {
-                        var written = src.WriteClip(clip, bytes, out _);
-                        note = $"Re-encoded: {health.ThreeComp48Tracks} track(s) were stored as THREECOMP48 by another tool (such clips crashed Sekiro)"
-                               + (health.Timing != null ? ", and its duration was off (now exact)." : ".");
-                        return written;
-                    }
-                    note = "This clip uses THREECOMP48 rotations from another tool (can crash Sekiro) but couldn't be decoded to re-encode it.";
+                    var written = src.WriteClip(clip, bytes, out _);
+                    note = "Re-encoded with this app's encoder (clips written by other tools can crash Sekiro even when every check passes)"
+                           + (health.ThreeComp48Tracks > 0 ? $"; {health.ThreeComp48Tracks} track(s) were THREECOMP48" : "")
+                           + (health.Timing != null ? "; its duration was off (now exact)." : ".");
+                    return written;
                 }
+                if (health.ThreeComp48Tracks > 0)
+                    note = "This clip uses THREECOMP48 rotations from another tool (can crash Sekiro) but couldn't be decoded to re-encode it.";
+                else
+                    note = "Couldn't decode this clip to re-encode it: it is used as it is (clips from other tools can crash Sekiro).";
                 if (health.Timing is { } t && ClipTiming.Fix(SekiroAnimSource.Game, bytes, src?.Compendium, out _, out _) is { } fixedBytes)
                 {
                     note = (note != null ? note + " " : "") + $"Fixed timing: {t.Describe()}.";
@@ -328,6 +395,7 @@ namespace SoulsAiStudio.App
                 Help();
                 if (_error != null) { ImGui.TextColored(Theme.Error, "Could not run the checks: " + _error); return focused; }
                 if (_fixStatus != null) ImGui.TextColored(Theme.Ok, _fixStatus);
+                ModdedSection();
                 if (_issues == null) return focused;
                 if (_ranFor != _app.Bridge.LoadedAnibnd) { ImGui.TextColored(Theme.Warn, "Another character is loaded: check again."); return focused; }
                 if (_issues.Count == 0) { ImGui.TextColored(Theme.Ok, $"No warnings ({_ranAt:HH:mm:ss})."); return focused; }
@@ -363,7 +431,8 @@ namespace SoulsAiStudio.App
                 "The clip was written by another tool with THREECOMP48 rotations and is not a vanilla clip.\n" +
                 "Clips like this crashed Sekiro on load or hot reload, while the same motion re-encoded did not.\n" +
                 "Re-encode stores it the way vanilla clips are (THREECOMP40, exact timing), within ~0.12° and ~1.5 mm.\n" +
-                "Vanilla clips that use THREECOMP48 are not flagged."),
+                "Vanilla clips that use THREECOMP48 are not flagged. Other tools' clips can crash even without THREECOMP48:\n" +
+                "see \"Clips not from the game\" to re-encode those."),
             _ => ("unused HKX",
                 "An HKX in the anibnd that no TAE entry uses and no animation imports.\n" +
                 "The game never plays it: dead weight in the file, or a TAE entry with a wrong ID. Informational only."),

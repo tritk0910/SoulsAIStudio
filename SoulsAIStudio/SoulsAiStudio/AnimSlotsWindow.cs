@@ -599,7 +599,7 @@ namespace SoulsAiStudio.App
                 ImGui.PushTextWrapPos(0);
                 foreach (var p in _hkxProblems) ImGui.TextColored(Theme.Warn, p.Replace("%", "%%"));
                 ImGui.PopTextWrapPos();
-                ImGui.TextDisabled("Re-encoded if another tool stored it with THREECOMP48; its duration is fixed if off (both crash Sekiro).");
+                ImGui.TextDisabled("Re-encoded with this app's encoder (exact timing) unless it is one of the game's own clips: clips other tools write can crash Sekiro.");
                 ImGui.Unindent();
             }
             ImGui.Spacing();
@@ -758,7 +758,7 @@ namespace SoulsAiStudio.App
                 ImGui.TextColored(Theme.Warn, "Warnings above: it can still replace the motion, but check it plays correctly before saving.");
             ImGui.Spacing();
             ImGui.TextDisabled("The old HKX is first copied into the project's backups. Ctrl+S then backs up the anibnd before writing it. Undo: Edit > Undo [Global] Action.");
-            ImGui.TextDisabled("A clip another tool stored with THREECOMP48 is re-encoded, and a clip duration that is off is fixed (both crash Sekiro).");
+            ImGui.TextDisabled("The clip is re-encoded with this app's encoder (exact timing) unless it is one of the game's own clips: clips other tools write can crash Sekiro.");
         }
 
         private void BrowseReplaceHkx()
